@@ -1,6 +1,8 @@
-# Getting on the issue's branch without the Herdr app
+# Getting on the issue's branch
 
-Read this beside `SKILL.md` when the Herdr app isn't installed, so no worktree was opened for the issue. Continue in the current folder on the `branch` that `issues branch <issue ID> --json` prints, and once on it read its pull request as `SKILL.md`'s first batch does.
+Read this beside `SKILL.md` when the session didn't start in a linked worktree on the issue's branch. Continue in the current folder on the `branch` that `issues branch <issue ID> --json` prints, and once on it read its pull request as `SKILL.md`'s first batch does. When the current branch already is that branch, stay on it and skip the rest of this file.
+
+When the current folder has uncommitted changes, stop and ask before switching branches.
 
 First check whether the branch already exists, locally (`git rev-parse --verify --quiet <branch>`) or on origin (`git fetch origin <branch>`). Always continue on an existing branch; never create a second branch from main.
 

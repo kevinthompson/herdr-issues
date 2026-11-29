@@ -80,7 +80,7 @@ It accepts issue IDs, or `next <N>` to start the N highest-ranked issues that ar
 
 Use it to work an issue from start to finish in the current session. To give an issue its own worktree space, use `/issues:start`.
 
-It accepts an issue ID, or a Linear issue's URL. Run outside the issue's worktree, it starts the issue with `/issues:start` instead. In the worktree, it catches up on any work already on the branch, marks the issue in progress, does the work and verifies it, then follows the repository's approval settings to merge the branch into main or open its pull request.
+It accepts an issue ID, or a Linear issue's URL. It always works in the current session: in the issue's worktree it stays on the worktree's branch, and anywhere else it switches the current checkout to the issue's branch, creating it from main when it doesn't exist yet. It catches up on any work already on the branch, marks the issue in progress, does the work and verifies it, then follows the repository's approval settings to merge the branch into main or open its pull request.
 
 ```
 /issues:work #42
