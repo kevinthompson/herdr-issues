@@ -1,6 +1,6 @@
 // `issues tab`: the Herdr tab holding this session's terminal ($HC_TERMINAL_ID), and renaming it after the
-// issue the session works, as /issues:work does, prefixed with the issue's ID unless the space's name ends with the
-// issue's space name (space-name.js). A tab the person named keeps its name. `issues mark` renames the session's
+// issue the session works, as /issues:work does, with the panel's naming rules (mod/tab-names.js).
+// A tab the person named keeps its name. `issues mark` renames the session's
 // space with one of space-name.js's marks for whether the session is working, waiting on the person or done, and
 // `issues status` marks an issue's space done, wherever it runs, once the issue is done or canceled. `issues complete` labels
 // the terminal once the session is done working and has handed off to the person, whether or not its branch has
@@ -42,13 +42,6 @@ function tabHolding(terminal, { spaces }) {
   }
   throw new Error(`no Herdr tab holds terminal ${terminal}`);
 }
-
-// Herdr names a new tab after its program or its position, so either means nobody chose the name.
-export const isUnnamed = (name) => name === "Claude" || /^\d+$/.test(name);
-
-// The issue's ID goes in the name only when the space's name doesn't already show which issue it is.
-export const issueTabName = ({ tab, issueId, issueSpace, name }) =>
-  spaceNameEndsWith(tab.space, issueSpace) ? name : `${issueId} ${name}`;
 
 export async function renameTab(tab, name) {
   await herdrApp(["do", "tab.rename", "--id", tab.id, "--name", name]);
