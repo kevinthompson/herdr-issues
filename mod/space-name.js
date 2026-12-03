@@ -3,7 +3,7 @@
 // which /issues:work runs, both name spaces here, and the panel reads the issue ID back out of a space's
 // name here to open that space's issue. A space's name matches an issue's space name when it ends with it, after
 // the start of the name or whitespace, so a mark before the name, such as `󰄱   #123`, still matches. The marks for
-// whether a space's session is working, waiting on the person or done are here too, for `issues mark`, and a new issue
+// whether a space's session is working, waiting on the person or done are here too, for the panel (space-marks.js) and `issues mark`, and a new issue
 // space, which the panel and `issues worktree <id>` open, is named marked working from the start.
 /** @import { Project } from "./trackers/index.js" */
 import { mainCheckout } from "./location.js";
