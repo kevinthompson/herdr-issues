@@ -1,5 +1,5 @@
 // `issues tab`: the Herdr tab holding this session's terminal ($HC_TERMINAL_ID), and renaming it after the
-// issue the session works, as /issues:work does, with the naming rules in mod/tab-names.js.
+// issue the session works, as /issues:work does, with the panel's naming rules (mod/tab-names.js).
 // A tab the person named keeps its name. `issues mark` renames the session's
 // space with one of space-name.js's marks for whether the session is working, waiting on the person or done, and
 // `issues status` marks an issue's space done, wherever it runs, once the issue is done or canceled. `issues complete` labels
