@@ -4,8 +4,8 @@
 // - submodules: the names of its submodules with commits pushed nowhere;
 // - branch: branchState's answer (worktree.js), null when no branch is checked out;
 // - warning: work outside the checkout that removing it would leave behind, or none.
-// Every space gets every check: a session marked done working with `issues complete` may have handed off before its
-// branch was merged, so that mark says nothing about whether the checkout is safe to remove.
+// Every space gets every check: a space marked done may have handed off before its branch was merged, so that mark
+// says nothing about whether the checkout is safe to remove.
 
 /** @typedef {{ result: string, text: string }} Finding */
 /** @typedef {{ dirty?: any, submodules?: any, branch?: any, warning?: any }} Checks */

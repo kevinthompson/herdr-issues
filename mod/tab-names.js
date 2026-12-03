@@ -1,8 +1,7 @@
-// The name of a tab holding a Claude terminal on an issue's branch, given by the panel so no session needs to run
-// `issues tab rename`: the issue's title, shortened, prefixed with the issue's ID unless the tab's space is named after
-// the issue (space-name.js). A tab the person named keeps its name; one the panel named is renamed only when the
-// issue's title changes. BranchIssues reads the issue of each Claude terminal's checkout and branch from the
-// checkout's tracker once per poll interval, and `issues tab rename` names tabs with the same rules.
+// The name of a tab holding a Claude terminal on an issue's branch, given by the panel: the issue's title, shortened,
+// prefixed with the issue's ID unless the tab's space is named after the issue (space-name.js). A tab the person named
+// keeps its name; one the panel named is renamed only when the issue's title changes. BranchIssues reads the issue of
+// each Claude terminal's checkout and branch from the checkout's tracker once per poll interval.
 /** @import { SpaceInfo, PaneInfo } from "herdr" */
 /** @import { Project, Tracker } from "./trackers/index.js" */
 import { issueSpaceName, spaceNameEndsWith } from "./space-name.js";

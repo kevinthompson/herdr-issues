@@ -7,8 +7,7 @@
 // Cmd-Enter or the issues.save key command writes it back to the tracker. Start and Continue open the
 // issue's worktree, running the repository's worktreeCommand when it has one (worktree-command.js), and Merge brings a
 // finished branch in main (merge.js) and removes its worktree. The panel closes a finished issue space, or offers
-// Close in its issue view, as the close setting says (finished-spaces.js); a session's `issues close` still closes its
-// space through the removal dialog once the session is idle (close-request.js), and each issue space's name carries a mark
+// Close in its issue view, as the close setting says (finished-spaces.js), and each issue space's name carries a mark
 // for whether its session is working, waiting or done (space-marks.js), and each Claude terminal's tab on an issue's
 // branch is named after the issue (tab-names.js). Clicking a task-list
 // checkbox in the body saves that one change at once. A repository with no tracker, or one whose tracker
@@ -28,12 +27,10 @@ import {
   openOverlay,
   spaces,
   panes,
-  terminals,
   agents,
   focused,
   notify,
   exec,
-  hc,
   run,
   watchFolder,
   appHome,
@@ -120,7 +117,6 @@ import { openBehindArgs } from "./open-behind.js";
 import { stillWaitingForSpace } from "./opening-wait.js";
 import { Openings } from "./openings.js";
 import { canOfferMerge, MergedWithProblems, mergeIssue, MergeRefusal } from "./merge.js";
-import { CLOSE_LABEL, readyCloseRequests } from "./close-request.js";
 import { SpaceIssues, spaceMarkRenames } from "./space-marks.js";
 import { BranchIssues, tabNameRenames } from "./tab-names.js";
 import { FinishedSpaces } from "./finished-spaces.js";
@@ -151,8 +147,8 @@ import { idLine, detailLines } from "./row-lines.js";
 // With strictNullChecks off, a bare `() => null` is typed any, so a caught call returns this, which is `never` to the checker.
 const NONE = /** @type {never} */ (null);
 const REFRESH_CHECK_MS = 10 * 1000;
-// Reading terminals' labels and statuses asks nothing of the machine, so close requests are checked often.
-const CLOSE_REQUEST_CHECK_MS = 1000;
+// Reading spaces, tabs and agent statuses asks nothing of the machine, so they're checked often.
+const SPACE_CHECK_MS = 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // A remote list at least this old refreshes when the person comes back to the panel or Herdr's window.
 const STALE_ON_RETURN_MS = 10 * 1000;
@@ -186,25 +182,6 @@ async function closeFocusedSpace(cx) {
     await closeWorktreeSpace(space.id, { sleep: (ms) => cx.sleep(ms) });
   } else {
     run("space.close", { id: space.id });
-  }
-}
-
-// Terminals whose close request is being acted on, until its label is removed, so the next check doesn't open a
-// second dialog.
-const closingTerminals = new Set();
-
-// Closes the space of each finished session that asked with `issues close` and is now idle, removing its worktree.
-/** @param {Context} cx */
-function closeFinishedSessions(cx) {
-  for (const request of readyCloseRequests(terminals(), spaces(), panes())) {
-    if (closingTerminals.has(request.terminal)) continue;
-    closingTerminals.add(request.terminal);
-    hc(["label", request.terminal, `${CLOSE_LABEL}=`])
-      .catch(() => {})
-      .finally(() => closingTerminals.delete(request.terminal));
-    closeWorktreeSpace(request.space, { ask: request.ask, sleep: (ms) => cx.sleep(ms) }).catch((error) =>
-      notify({ title: "Could not remove the worktree", body: String(error) }),
-    );
   }
 }
 // The new list, keeping each body already loaded for an issue that hasn't changed since.
@@ -342,17 +319,16 @@ export default class Issues extends View {
     this.updateCheckMs = DEFAULT_UPDATE_CHECK_HOURS * HOUR_MS;
     this.checkForUpdate(cx);
     cx.timer.every(REFRESH_CHECK_MS, (cx) => this.poll(cx));
-    cx.timer.every(CLOSE_REQUEST_CHECK_MS, (cx) => closeFinishedSessions(cx));
     this.spaceIssues = new SpaceIssues();
     this.finishedSpaces = new FinishedSpaces();
-    cx.timer.every(CLOSE_REQUEST_CHECK_MS, (cx) => {
+    cx.timer.every(SPACE_CHECK_MS, (cx) => {
       this.markIssueSpaces();
       this.closeFinishedSpaces(cx);
     });
     this.branchIssues = new BranchIssues();
     /** @type {Map<string, string>} */
     this.panelTabNames = new Map();
-    cx.timer.every(CLOSE_REQUEST_CHECK_MS, () => this.nameIssueTabs());
+    cx.timer.every(SPACE_CHECK_MS, () => this.nameIssueTabs());
     // Herdr delivers a mod's commands only to a shown copy, so the keys in keys.json, such as cmd-shift-w's
     // close-space, do nothing in a layout without the panel.
     cx.spawn(async (cx) => {

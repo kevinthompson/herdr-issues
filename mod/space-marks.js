@@ -1,8 +1,8 @@
-// Each issue space's mark (space-name.js), derived by the panel so no session needs to run `issues mark`: done once
-// the space's issue is done or canceled, working while an agent in the space works, and waiting while one waits on the
-// person or has finished its turn. A space not named after an issue, or one with no agent in it and its issue still
-// open, keeps its name. The panel applies the marks on its close-request timer, so they follow agents at once and
-// win over any `issues mark`, and SpaceIssues reads each issue space's issue from its tracker once per poll interval.
+// Each issue space's mark (space-name.js), derived by the panel: done once the space's issue is done or canceled,
+// working while an agent in the space works, and waiting while one waits on the person or has finished its turn. A
+// space not named after an issue, or one with no agent in it and its issue still open, keeps its name. The panel
+// applies the marks every second, so they follow agents at once, and SpaceIssues reads each issue space's issue from
+// its tracker once per poll interval.
 /** @import { SpaceInfo, AgentInfo, Status } from "herdr" */
 /** @import { Project } from "./trackers/index.js" */
 import { issueIdInSpaceName, issueIdOfSpace, markedSpaceName, unmarkedSpaceName } from "./space-name.js";

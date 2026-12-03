@@ -31,8 +31,7 @@ async function waitFor(condition) {
   assert.ok(condition(), "timed out waiting");
 }
 
-// A repository with a linked worktree on `feature`, a space showing it whose session marked itself done working with
-// `issues complete`, and the herdr calls closing it makes. With `unmerged`, the branch has a commit main lacks. With
+// A repository with a linked worktree on `feature`, a space showing it, and the herdr calls closing it makes. With `unmerged`, the branch has a commit main lacks. With
 // `nested`, the space started in the main checkout and another worktree's space nests under it. `holdGit(arg)` holds
 // every git command carrying `arg` until the returned release is called.
 function worktreeSpace(t, { spaceId, nested = false, unmerged = false }) {
@@ -56,7 +55,7 @@ function worktreeSpace(t, { spaceId, nested = false, unmerged = false }) {
   stubHerdr(t, {
     spaces: () => spaceList,
     panes: () => paneList,
-    terminals: () => [{ address: `${spaceId}-terminal`, labels: { "issues.complete": "#1" } }],
+    terminals: () => [{ address: `${spaceId}-terminal`, labels: {} }],
     run: (command, args) => {
       calls.commands.push([command, args]);
     },
@@ -98,7 +97,7 @@ describe("closeWorktreeSpace", () => {
     assert.equal(removalInFlight("clean"), undefined);
   });
 
-  test("checks the branch of a space whose session ran issues complete, and asks when it isn't merged", async (t) => {
+  test("checks the branch of a space, and asks when it isn't merged", async (t) => {
     const { worktree, calls, closes } = worktreeSpace(t, { spaceId: "handed-off", unmerged: true });
     await closeWorktreeSpace("handed-off", { sleep: never });
     assert.equal(removalInFlight("handed-off").checks.branch.mergedInto, null);

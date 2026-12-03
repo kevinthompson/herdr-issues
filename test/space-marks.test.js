@@ -30,7 +30,7 @@ describe("spaceMarkRenames", () => {
     });
   }
 
-  test("overrides a mark set by `issues mark` that disagrees", () => {
+  test("overrides a mark that disagrees", () => {
     assert.equal(renameFor(`${DONE_MARK}   #12`, [agent("working")]), `${WORKING_MARK}   #12`);
   });
 
