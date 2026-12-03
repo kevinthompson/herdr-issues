@@ -524,14 +524,14 @@ export function workButton(
     const label = loading ? (compact ? spinner : "Opening…") : compact ? branchIcon : "Continue";
     return button(`${key}-continue`, label, onContinue, t, {
       ...style,
-      tooltip: compact ? (loading ? "Opening this issue's worktree…" : "Continue work") : null,
+      tooltip: compact ? (loading ? "Opening worktree…" : "Open worktree") : null,
     });
   }
   const label = loading ? (compact ? spinner : "Starting…") : compact ? branchIcon : "Start";
   return button(`${key}-start`, label, onStart, t, {
     ...style,
     enabled: startable && !opening,
-    tooltip: compact ? (loading ? "Starting work…" : "Start work") : null,
+    tooltip: compact ? (loading ? "Opening worktree…" : "Open worktree") : null,
   });
 }
 
@@ -571,7 +571,7 @@ function workActions({ finishable, startable, inSpace, inActiveSpace, opening, o
       {
         id: "issue-continue",
         icon: "git-branch-plus",
-        tooltip: "Continue work",
+        tooltip: "Open worktree",
         onClick: onContinue,
         primary: true,
         busy: opening,
@@ -582,7 +582,7 @@ function workActions({ finishable, startable, inSpace, inActiveSpace, opening, o
     {
       id: "issue-start",
       icon: "git-branch-plus",
-      tooltip: "Start work",
+      tooltip: "Open worktree",
       onClick: onStart,
       primary: true,
       enabled: startable,
