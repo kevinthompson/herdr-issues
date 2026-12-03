@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// UserPromptSubmit hook: in a Herdr terminal, tells Claude which issues the Herdr
-// issues panel lists for the session's repository, as the panel publishes them in
-// ~/.config/herdr-app/data/issues/scope, and which issue the panel has open in the
-// session's checkout, as it publishes it in data/issues/open.json. It speaks only when one of
-// them differs from what it last told this session.
+// UserPromptSubmit hook: tells Claude which issues an issues panel lists for the session's repository, as
+// the panel publishes them in the shared context folder's scope/ (~/.config/issues/scope), and which issue
+// it has open in the session's checkout, as it publishes it in open.json. Each file's source names its
+// publisher, such as a panel in a terminal app. It speaks only when one of them differs from what it last
+// told this session.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+const DEFAULT_SOURCE = "the issues panel";
 
 const readJson = (path) => {
   try {
@@ -26,6 +28,10 @@ const git = (cwd, ...args) => {
   }
 };
 
+const publisher = (published) => (typeof published?.source === "string" && published.source) || DEFAULT_SOURCE;
+
+const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
+
 function scopeText(published) {
   const { scope, tracker, team } = published;
   const project = scope.project
@@ -41,14 +47,14 @@ function scopeText(published) {
       all: () => "every open issue",
       epic: () => `the open child issues of the epic "${scope.label}"`,
     }[scope.kind]?.() ?? `the saved view "${scope.label}"`;
-  const trackerName = tracker ? tracker[0].toUpperCase() + tracker.slice(1) : "";
+  const trackerName = tracker ? capitalized(tracker) : "";
   const teamClause = team && scope.kind !== "mine" ? `, team ${team}` : "";
   // A scope published before the panel added its ID can't be named, so the list of scopes stands in.
   const listCommand = scope.id
     ? `\`issues list ${scope.id}\` prints its open issues`
     : "`issues scopes` names the panel's lists and `issues list <scope>` prints one's open issues";
   return (
-    `The Herdr issues panel for this repository lists ${what} in ${trackerName}${teamClause}. ` +
+    `${capitalized(publisher(published))} for this repository lists ${what} in ${trackerName}${teamClause}. ` +
     "Open means not completed, canceled, a duplicate or in a state named Merged. " +
     `${listCommand}, exactly as the panel lists them. ` +
     "When I refer to the issues, the project or the milestone without naming one, or ask to start the next issues, I mean this scope."
@@ -71,11 +77,10 @@ function publishedScope(scopeFolder, repo) {
   return "";
 }
 
-function openIssueText(openPath, checkout) {
-  const open = readJson(openPath);
+function openIssueText(open, checkout) {
   if (open?.root !== checkout) return "";
   return (
-    `The Herdr issues panel has ${open.id} open: "${open.title}"${open.link ? ` (${open.link})` : ""}. ` +
+    `${capitalized(publisher(open))} has ${open.id} open: "${open.title}"${open.link ? ` (${open.link})` : ""}. ` +
     `When I say "this issue" without naming one, I mean ${open.id}.`
   );
 }
@@ -96,8 +101,6 @@ function announce(stateFolder, session, name, text, closedText = "") {
 }
 
 function main() {
-  if (!process.env.HC_TERMINAL_ID) return;
-
   let input;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
@@ -111,12 +114,13 @@ function main() {
   const checkout = common && git(cwd, "rev-parse", "--show-toplevel");
   if (!checkout) return;
   const repo = dirname(common);
-  const appHome = process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
+  const contextFolder = join(homedir(), ".config/issues");
 
-  const scope = publishedScope(join(appHome, "data/issues/scope"), repo);
-  const openIssue = openIssueText(join(appHome, "data/issues/open.json"), checkout);
+  const scope = publishedScope(join(contextFolder, "scope"), repo);
+  const open = readJson(join(contextFolder, "open.json"));
+  const openIssue = openIssueText(open, checkout);
 
-  const stateFolder = join(process.env.TMPDIR || tmpdir(), "claude-herdr-issues-scope");
+  const stateFolder = join(process.env.TMPDIR || tmpdir(), "claude-issues-context");
   mkdirSync(stateFolder, { recursive: true });
   announce(stateFolder, session, "scope", scope);
   announce(
@@ -124,7 +128,7 @@ function main() {
     session,
     "open",
     openIssue,
-    'The Herdr issues panel no longer has an issue open, so "this issue" no longer refers to one from it.',
+    `${capitalized(publisher(open))} no longer has an issue open, so "this issue" no longer refers to one from it.`,
   );
 }
 

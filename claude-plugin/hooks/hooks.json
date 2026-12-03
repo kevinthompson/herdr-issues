@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/herdr-issues-scope.mjs\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/issues-scope.mjs\"",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/herdr-issues-changed.mjs\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/issues-changed.mjs\"",
             "timeout": 10
           }
         ]

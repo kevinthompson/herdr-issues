@@ -50,7 +50,7 @@ import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./upda
 import { updateFooter } from "./update-footer.js";
 import { findScope, linearKeyPath } from "./trackers/linear.js";
 import { forgetLookups } from "./lookups.js";
-import { publishScope, publishOpenIssue } from "./scope-context.js";
+import { publishScope, publishOpenIssue, contextFolder, changedStampPath } from "./scope-context.js";
 import { listedScopeName, headerTitleText, listsProject } from "./listed-scope.js";
 import { listFilters } from "./filters.js";
 import { filterRow, ROW_PADDING_X_PX } from "./filter-row.js";
@@ -152,8 +152,6 @@ const SPACE_CHECK_MS = 1000;
 const HOUR_MS = 60 * 60 * 1000;
 // A remote list at least this old refreshes when the person comes back to the panel or Herdr's window.
 const STALE_ON_RETURN_MS = 10 * 1000;
-// A Claude hook (claude-plugin/hooks/herdr-issues-changed.mjs) touches this file after Claude creates or changes a remote issue.
-const changedStampPath = () => `${appHome()}/data/issues/changed`;
 // Rows the list draws at first, and how many more each Show more adds: drawing every issue of a large
 // team at once is too slow.
 const ROW_LIMIT = 100;
@@ -768,16 +766,23 @@ export default class Issues extends View {
   }
 
   // issues.json picks each repository's tracker, the key file holds Linear's API key, and the changed stamp says Claude just made or changed an issue, so a change to any of them refreshes
-  // the panel at once rather than at the next poll, without the lookups kept from those files. The app's folder holds more than these files, so other
+  // the panel at once rather than at the next poll, without the lookups kept from those files. Their folders hold more than these files, so other
   // changes there are ignored.
   /** @param {Context} cx */
   watchAppFiles(cx) {
-    if (this.watchingAppFiles) return;
-    this.watchingAppFiles = true;
-    const folder = appHome(),
-      files = [settingsPath(), linearKeyPath(), changedStampPath()];
+    this.watchFiles(cx, appHome(), [settingsPath(), linearKeyPath()]);
+    this.watchFiles(cx, contextFolder(), [changedStampPath()]);
+  }
+
+  /** @param {Context} cx @param {string} folder @param {string[]} files */
+  watchFiles(cx, folder, files) {
+    /** @type {Set<string>} */
+    this.watchedFolders = this.watchedFolders ?? new Set();
+    if (this.watchedFolders.has(folder)) return;
+    this.watchedFolders.add(folder);
     cx.spawn(async (cx) => {
       try {
+        await exec("mkdir", ["-p", folder]);
         // Changes arrive under the folder's real path when the app's folder is reached through a symlink.
         const realFolder = (await exec("pwd", ["-P"], { cwd: folder })).stdout.trim();
         const watched = new Set([
@@ -794,7 +799,7 @@ export default class Issues extends View {
           }
         }
       } catch {
-        this.watchingAppFiles = false;
+        this.watchedFolders?.delete(folder);
       }
     });
   }
