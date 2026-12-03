@@ -124,14 +124,13 @@ The panel's setup view asks for these when it sets up a repository's tracker, pr
 
 ### `close`
 
-What a finished `/issues:work` session does about its worktree:
+What the issues panel does about an issue's worktree space once its work is finished: no agent in the space is working or waiting on you, and the issue is done or, when approved work opens pull requests, its branch is pushed with an open pull request whose checks pass when `waitForChecks` is true.
 
-- `ask` (the default): the session asks whether to close the worktree, and closes it if you say yes.
-- `auto`: the session closes the worktree without asking.
+- `ask` (the default): the issue's view offers **Close**.
+- `auto`: the panel closes the space and removes its worktree when every removal check passes, and otherwise offers **Close**. A canceled issue's view always offers **Close**.
+- `off`: the panel neither closes the space nor offers to.
 
-The retired `manual` value, which only told you to close the worktree with cmd+shift+w, still loads and works as `ask`.
-
-The session closes its worktree with `issues close`, which asks the issues panel to close the session's space. The panel waits until the session's turn has ended, so its final message is shown, then removes the worktree without a dialog when every removal check passes, and shows the removal dialog otherwise, or when the space is on another machine.
+The retired `manual` value still loads and works as `ask`.
 
 ```json
 "~/Code/herdr-issues": { "tracker": "github", "close": "auto" }
@@ -139,7 +138,7 @@ The session closes its worktree with `issues close`, which asks the issues panel
 
 A `close` at the top level of `issues.json` applies to every repository without its own.
 
-A personal instruction that tells Claude to always ask you to close worktrees with cmd+shift+w, such as one in your global `~/.claude/CLAUDE.md`, overrides `ask` and `auto`; reword it for this setting to take effect. The panel's settings view and `/issues:config` change `close`, and `issues setting close` prints it.
+The panel's settings view and `/issues:config` change `close`, and `issues setting close` prints it.
 
 ### `worktreeSetup`
 
