@@ -154,7 +154,7 @@ You don't need `worktreeSetup` to carry your own Claude Code settings into workt
 
 ### `worktreeCommand`
 
-`worktreeCommand` is an interactive command that each new issue space runs in its tab, such as an agent given the issue. The panel's Start and Continue run it, and so does `issues worktree` when it's given an issue, unless `--claude` asks for a Claude session instead. `<issueId>` stands for the issue's ID; quote it, as in `"<issueId>"`, since an ID such as `#41` would otherwise start a shell comment. The command runs through your login shell, so it finds the tools on your profile's `PATH`, and the tab carries on as a shell once it exits. Without it, the space opens a shell. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's. For example, a Claude session working each issue:
+`worktreeCommand` is an interactive command that each new issue space runs in its tab, such as an agent given the issue. The panel's Start and Continue run it, and so does `issues worktree` when it's given an issue. `<issueId>` stands for the issue's ID; quote it, as in `"<issueId>"`, since an ID such as `#41` would otherwise start a shell comment. The command runs through your login shell, so it finds the tools on your profile's `PATH`, and the tab carries on as a shell once it exits. Without it, the space opens a shell. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's. For example, a Claude session working each issue:
 
 ```json
 { "worktreeCommand": "claude \"/issues:work <issueId>\"" }

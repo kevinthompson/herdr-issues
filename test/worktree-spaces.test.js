@@ -186,13 +186,3 @@ test("issues worktree --branch --issue runs the worktreeCommand for the issue, a
     [worktreeCommandArgv("agent <issueId>", "#7"), undefined],
   );
 });
-
-test("issues worktree --claude opens a Claude session in place of the worktreeCommand", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name", worktreeCommand: "agent <issueId>" });
-  const { bin, tabsOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
-  stubGh(bin, "Ask it");
-
-  runWorktree(root, bin, ["#7", "--claude", "/issues:work #7"]);
-
-  assert.deepEqual(tabsOpened(), [{ tab: "Claude", argv: ["claude"], task: "/issues:work #7" }]);
-});
