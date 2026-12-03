@@ -7,7 +7,8 @@
 // Cmd-Enter or the issues.save key command writes it back to the tracker. Start and Continue open the
 // issue's worktree, running the repository's worktreeCommand when it has one (worktree-command.js), and Merge brings a
 // finished branch in main (merge.js) and removes its worktree. A finished session's `issues close` closes its space
-// through the removal dialog once the session is idle (close-request.js). Clicking a task-list
+// through the removal dialog once the session is idle (close-request.js), and each issue space's name carries a mark
+// for whether its session is working, waiting or done (space-marks.js). Clicking a task-list
 // checkbox in the body saves that one change at once. A repository with no tracker, or one whose tracker
 // can't load, shows the setup view (setup.js) in place of the list, and a folder outside a git repository
 // shows a button that initializes one there. The header's gear opens the repository's settings in place of the
@@ -26,6 +27,7 @@ import {
   spaces,
   panes,
   terminals,
+  agents,
   focused,
   notify,
   exec,
@@ -117,6 +119,7 @@ import { stillWaitingForSpace } from "./opening-wait.js";
 import { Openings } from "./openings.js";
 import { canOfferMerge, MergedWithProblems, mergeIssue, MergeRefusal } from "./merge.js";
 import { CLOSE_LABEL, readyCloseRequests } from "./close-request.js";
+import { SpaceIssues, spaceMarkRenames } from "./space-marks.js";
 import { groupSpacing } from "./group-spacing.js";
 import { idLine, detailLines } from "./row-lines.js";
 
@@ -336,6 +339,8 @@ export default class Issues extends View {
     this.checkForUpdate(cx);
     cx.timer.every(REFRESH_CHECK_MS, (cx) => this.poll(cx));
     cx.timer.every(CLOSE_REQUEST_CHECK_MS, (cx) => closeFinishedSessions(cx));
+    this.spaceIssues = new SpaceIssues();
+    cx.timer.every(CLOSE_REQUEST_CHECK_MS, () => this.markIssueSpaces());
     // Herdr delivers a mod's commands only to a shown copy, so the keys in keys.json, such as cmd-shift-w's
     // close-space, do nothing in a layout without the panel.
     cx.spawn(async (cx) => {
@@ -879,6 +884,14 @@ export default class Issues extends View {
       this.openId = id;
     }
     cx.notify();
+  }
+
+  // Renames each issue space with the mark its agents and issue give it (space-marks.js).
+  markIssueSpaces() {
+    const spaceList = spaces();
+    this.spaceIssues.refresh(spaceList, this.pollMs ?? DEFAULT_POLL_SECONDS * 1000);
+    for (const { id, name } of spaceMarkRenames(spaceList, agents(), (space) => this.spaceIssues.issueOf(space)))
+      run("space.rename", { id, name });
   }
 
   // Remembers a switch to another space, which polls notice while the panel is hidden, so the panel opens
