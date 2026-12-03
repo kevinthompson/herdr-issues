@@ -23,7 +23,7 @@ Work the issue named in `$ARGUMENTS` or the conversation until it is done, or un
 - one shell command for the branch: `git worktree list | head -1`, `git log --oneline origin/main..HEAD`, `git diff --stat origin/main...HEAD`, and `git status --porcelain` unless the worktree's folder is under five minutes old (`[ -n "$(find . -maxdepth 0 -mmin -5)" ]`);
 - for a Linear issue, the current branch's pull request: `gh pr view --json number,state,url,isDraft,reviewDecision,headRefName` and `gh pr checks`, which fail harmlessly when it has none.
 
-Then name the session's tab as step 3 says, and summarize as step 5 says. Read the full diff, review comments or the code only once the summary or the person's direction needs them.
+For a GitHub issue, its pull requests come in `issues show`'s `pullRequests`. Then name the session's tab as step 3 says, and summarize or go straight on as step 5 says. Read the full diff, review comments or the code only once the summary or the person's direction needs them.
 
 1. **Find the issue** in the tracker `issues tracker --json` prints. If it fails, show what it printed and stop. Read the issue with `issues show <issue ID> --json`; if it prints `<issue ID>: not found`, stop and say so.
    - **`linear`**: Load `list_comments` and the comment tool (`save_comment` or `create_comment`) with one ToolSearch, under the prefix the session's list of available tools shows (`mcp__claude_ai_Linear__` or `mcp__linear__`); don't guess it. If the Linear tools are not available, stop and say so. Read the comments with `list_comments`.
@@ -33,6 +33,7 @@ Then name the session's tab as step 3 says, and summarize as step 5 says. Read t
 4. **Get on the issue's branch.** In a linked worktree the session started in, that is the current branch. Run commands with paths relative to the worktree and never `cd` to its absolute path; only a command that must run in the main checkout, such as `bd -C <main checkout>`, names that checkout. Anywhere else, follow `branch.md`.
    - When the repository's guide (its `AGENTS.md` or `CLAUDE.md`) says how to prepare a new worktree, do that before running its tests or the app, skipping what the repository's `worktreeSetup` command in `issues.json` already did.
 5. **Catch up on work already done.** The branch may have commits, a pull request and review from an earlier session, so start light:
+   - **A fresh start.** When the branch has no commits ahead of `origin/main`, no pull request and the issue has no comments, there is nothing to catch up on: skip the summary and go on to step 6 in the same turn.
    - Read the issue's comments, what the branch already does, and its pull request's state, review decision and checks, all from the batch above.
    - Summarize where the issue stands in a few sentences, covering the pull request when there is one, and suggest the next action. If the person asked to continue the issue, go straight on to that action; otherwise stop to wait for them.
    - Don't redo what's done or start a second branch.
