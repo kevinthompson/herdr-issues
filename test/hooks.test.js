@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -8,41 +9,33 @@ import { createRepository, temporaryFolder } from "./support/repository.js";
 
 const hook = (name) => fileURLToPath(new URL(`../claude-plugin/hooks/${name}`, import.meta.url));
 
-const runHook = (name, input, env) =>
+const runHook = (name, input, env = {}) =>
   spawnSync(hook(name), { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, ...env } });
 
-const changedStamp = (appHome) => join(appHome, "data/issues/changed");
+const contextFolder = join(homedir(), ".config/issues");
+const changedStamp = join(contextFolder, "changed");
+
+// Starts each test with no published context in the temporary home test/support provides.
+const emptyContext = (t) => {
+  rmSync(contextFolder, { recursive: true, force: true });
+  t.after(() => rmSync(contextFolder, { recursive: true, force: true }));
+};
+
+const runChangedHook = (input) => runHook("issues-changed.mjs", input);
 
 test("the changed hook leaves the stamp alone after a gh command that changes no issue", (t) => {
-  const appHome = join(temporaryFolder(t), "herdr-app");
+  emptyContext(t);
 
-  runHook(
-    "herdr-issues-changed.mjs",
-    { tool_name: "Bash", tool_input: { command: "gh issue list" } },
-    { HERDR_APP_HOME: appHome },
-  );
-  runHook(
-    "herdr-issues-changed.mjs",
-    { tool_name: "Bash", tool_input: { command: "gh pr view 3" } },
-    { HERDR_APP_HOME: appHome },
-  );
-  runHook(
-    "herdr-issues-changed.mjs",
-    { tool_name: "Bash", tool_input: { command: "bd -C /repo show notes-a1b --json" } },
-    { HERDR_APP_HOME: appHome },
-  );
-  runHook(
-    "herdr-issues-changed.mjs",
-    { tool_name: "Bash", tool_input: { command: "gh api repos/o/r/issues/12 --jq .id" } },
-    { HERDR_APP_HOME: appHome },
-  );
-  runHook(
-    "herdr-issues-changed.mjs",
-    { tool_name: "Bash", tool_input: { command: "gh api repos/o/r/issues/12/dependencies/blocked_by" } },
-    { HERDR_APP_HOME: appHome },
-  );
+  for (const command of [
+    "gh issue list",
+    "gh pr view 3",
+    "bd -C /repo show notes-a1b --json",
+    "gh api repos/o/r/issues/12 --jq .id",
+    "gh api repos/o/r/issues/12/dependencies/blocked_by",
+  ])
+    runChangedHook({ tool_name: "Bash", tool_input: { command } });
 
-  assert.equal(existsSync(changedStamp(appHome)), false);
+  assert.equal(existsSync(changedStamp), false);
 });
 
 for (const command of [
@@ -58,11 +51,11 @@ for (const command of [
   "bd -C /repo dep add notes-b2c notes-a1b",
 ]) {
   test(`the changed hook touches the stamp after \`${command}\``, (t) => {
-    const appHome = join(temporaryFolder(t), "herdr-app");
+    emptyContext(t);
 
-    runHook("herdr-issues-changed.mjs", { tool_name: "Bash", tool_input: { command } }, { HERDR_APP_HOME: appHome });
+    runChangedHook({ tool_name: "Bash", tool_input: { command } });
 
-    assert.equal(existsSync(changedStamp(appHome)), true);
+    assert.equal(existsSync(changedStamp), true);
   });
 }
 
@@ -71,103 +64,100 @@ for (const [change, tool_input] of [
   ["updates", { id: "ABC-1", state: "Done" }],
 ]) {
   test(`the changed hook touches the stamp after save_issue ${change} a Linear issue`, (t) => {
-    const appHome = join(temporaryFolder(t), "herdr-app");
+    emptyContext(t);
 
-    runHook(
-      "herdr-issues-changed.mjs",
-      { tool_name: "mcp__linear__save_issue", tool_input },
-      { HERDR_APP_HOME: appHome },
-    );
+    runChangedHook({ tool_name: "mcp__linear__save_issue", tool_input });
 
-    assert.equal(existsSync(changedStamp(appHome)), true);
+    assert.equal(existsSync(changedStamp), true);
   });
 }
 
-test("the scope hook announces the listed scope and the open issue once, and when the issue closes", (t) => {
+const publishScope = (published) => {
+  mkdirSync(join(contextFolder, "scope"), { recursive: true });
+  writeFileSync(join(contextFolder, "scope/a.json"), JSON.stringify(published));
+};
+
+const publishOpenIssue = (open) => writeFileSync(join(contextFolder, "open.json"), JSON.stringify(open));
+
+const scopeSession = (t) => {
+  emptyContext(t);
   const folder = temporaryFolder(t);
   const repository = createRepository(folder);
-  const appHome = join(folder, "herdr-app");
-  const env = { HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "terminal-1", TMPDIR: join(folder, "tmp") };
-  mkdirSync(join(appHome, "data/issues/scope"), { recursive: true });
-  writeFileSync(
-    join(appHome, "data/issues/scope/a.json"),
-    JSON.stringify({
-      repo: repository,
-      tracker: "linear",
-      team: "CAL",
-      scope: { id: "project:p1", kind: "project", project: { name: "Launch", url: "https://l/p" } },
-    }),
-  );
-  writeFileSync(
-    join(appHome, "data/issues/open.json"),
-    JSON.stringify({ root: repository, id: "CAL-7", title: "Fix it", link: "https://l/CAL-7" }),
-  );
-  const input = { session_id: "session-1", cwd: repository };
+  const env = { HC_TERMINAL_ID: "", TMPDIR: join(folder, "tmp") };
+  const prompt = () => runHook("issues-scope.mjs", { session_id: "session-1", cwd: repository }, env).stdout;
+  return { repository, prompt };
+};
 
-  const first = runHook("herdr-issues-scope.mjs", input, env).stdout;
+test("the scope hook announces the listed scope and the open issue once, and when the issue closes, without a Herdr terminal", (t) => {
+  const { repository, prompt } = scopeSession(t);
+  const source = "the Herdr issues panel";
+  publishScope({
+    source,
+    repo: repository,
+    tracker: "linear",
+    team: "CAL",
+    scope: { id: "project:p1", kind: "project", project: { name: "Launch", url: "https://l/p" } },
+  });
+  publishOpenIssue({ source, root: repository, id: "CAL-7", title: "Fix it", link: "https://l/CAL-7" });
+
   assert.equal(
-    first,
+    prompt(),
     'The Herdr issues panel for this repository lists the project "Launch" (https://l/p) in Linear, team CAL. ' +
       "Open means not completed, canceled, a duplicate or in a state named Merged. " +
       "`issues list project:p1` prints its open issues, exactly as the panel lists them. " +
       "When I refer to the issues, the project or the milestone without naming one, or ask to start the next issues, I mean this scope.\n" +
       'The Herdr issues panel has CAL-7 open: "Fix it" (https://l/CAL-7). When I say "this issue" without naming one, I mean CAL-7.\n',
   );
-  assert.equal(runHook("herdr-issues-scope.mjs", input, env).stdout, "");
+  assert.equal(prompt(), "");
 
-  writeFileSync(join(appHome, "data/issues/open.json"), "{}");
+  publishOpenIssue({ source, root: null });
   assert.equal(
-    runHook("herdr-issues-scope.mjs", input, env).stdout,
+    prompt(),
     'The Herdr issues panel no longer has an issue open, so "this issue" no longer refers to one from it.\n',
   );
 });
 
-test("the scope hook names `issues scopes` for a scope published without its ID", (t) => {
-  const folder = temporaryFolder(t);
-  const repository = createRepository(folder);
-  const appHome = join(folder, "herdr-app");
-  const env = { HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "terminal-1", TMPDIR: join(folder, "tmp") };
-  mkdirSync(join(appHome, "data/issues/scope"), { recursive: true });
-  writeFileSync(
-    join(appHome, "data/issues/scope/a.json"),
-    JSON.stringify({ repo: repository, tracker: "linear", team: "CAL", scope: { kind: "team" } }),
-  );
+test("the scope hook names no app when the context names no source", (t) => {
+  const { repository, prompt } = scopeSession(t);
+  publishScope({ repo: repository, tracker: "github", team: null, scope: { id: "all", kind: "all" } });
+  publishOpenIssue({ root: repository, id: "#7", title: "Fix it", link: null });
 
-  const { stdout } = runHook("herdr-issues-scope.mjs", { session_id: "session-1", cwd: repository }, env);
+  const stdout = prompt();
+
+  assert.match(stdout, /^The issues panel for this repository lists every open issue in Github\. /);
+  assert.match(stdout, /\nThe issues panel has #7 open: "Fix it"\. /);
+  assert.doesNotMatch(stdout, /Herdr/);
+});
+
+test("the scope hook names `issues scopes` for a scope published without its ID", (t) => {
+  const { repository, prompt } = scopeSession(t);
+  publishScope({ repo: repository, tracker: "linear", team: "CAL", scope: { kind: "team" } });
 
   assert.match(
-    stdout,
+    prompt(),
     /`issues scopes` names the panel's lists and `issues list <scope>` prints one's open issues, exactly as the panel lists them\./,
   );
 });
 
 test("the scope hook names a Beads epic's scope", (t) => {
-  const folder = temporaryFolder(t);
-  const repository = createRepository(folder);
-  const appHome = join(folder, "herdr-app");
-  const env = { HERDR_APP_HOME: appHome, HC_TERMINAL_ID: "terminal-1", TMPDIR: join(folder, "tmp") };
-  mkdirSync(join(appHome, "data/issues/scope"), { recursive: true });
-  writeFileSync(
-    join(appHome, "data/issues/scope/a.json"),
-    JSON.stringify({
-      repo: repository,
-      tracker: "beads",
-      team: null,
-      scope: { id: "epic:bd-1", kind: "epic", label: "Launch" },
-    }),
-  );
+  const { repository, prompt } = scopeSession(t);
+  publishScope({
+    repo: repository,
+    tracker: "beads",
+    team: null,
+    scope: { id: "epic:bd-1", kind: "epic", label: "Launch" },
+  });
 
-  const { stdout } = runHook("herdr-issues-scope.mjs", { session_id: "session-1", cwd: repository }, env);
+  const stdout = prompt();
 
   assert.match(stdout, /lists the open child issues of the epic "Launch" in Beads\. /);
   assert.match(stdout, /`issues list epic:bd-1` prints its open issues/);
 });
 
-test("the scope hook stays quiet outside a Herdr terminal", (t) => {
-  const repository = createRepository(temporaryFolder(t));
+test("the scope hook stays quiet in a checkout the context doesn't name", (t) => {
+  const { prompt } = scopeSession(t);
+  publishScope({ repo: "/elsewhere", tracker: "github", team: null, scope: { id: "all", kind: "all" } });
+  publishOpenIssue({ root: "/elsewhere", id: "#7", title: "Fix it", link: null });
 
-  const result = runHook("herdr-issues-scope.mjs", { session_id: "s", cwd: repository }, { HC_TERMINAL_ID: "" });
-
-  assert.equal(result.status, 0);
-  assert.equal(result.stdout, "");
+  assert.equal(prompt(), "");
 });

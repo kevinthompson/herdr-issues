@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // PostToolUse hook: after Claude creates or changes a GitHub issue with `gh issue`, adds or removes a GitHub
 // issue dependency with `gh api -X POST|DELETE …/dependencies/…`, merges a pull request that may close one, creates or changes a Beads issue with `bd`, or creates or changes a Linear issue with
-// the Linear MCP's save_issue, touches ~/.config/herdr-app/data/issues/changed, which every copy of the
-// Herdr issues panel watches, so its list shows the change, such as an issue closed once its branch merged,
-// without waiting for its poll.
+// the Linear MCP's save_issue, touches ~/.config/issues/changed, the shared context folder's change stamp,
+// which any issues panel watching it reads as a sign to refresh its list, so it shows the change, such as an
+// issue closed once its branch merged, without waiting for its poll.
 // The plugin's hooks.json registers it for PostToolUse with the matcher "Bash|mcp__.*__save_issue". Without the
 // plugin, the same entry goes in ~/.claude/settings.json under hooks.PostToolUse:
 //   { "matcher": "Bash|mcp__.*__save_issue",
@@ -44,7 +44,7 @@ try {
 }
 
 if (input && (changedGithubIssue(input) || changedBeadsIssue(input) || changedLinearIssue(input))) {
-  const dataFolder = join(process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app"), "data/issues");
-  mkdirSync(dataFolder, { recursive: true });
-  touch(join(dataFolder, "changed"));
+  const contextFolder = join(homedir(), ".config/issues");
+  mkdirSync(contextFolder, { recursive: true });
+  touch(join(contextFolder, "changed"));
 }
