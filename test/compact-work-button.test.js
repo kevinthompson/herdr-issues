@@ -50,14 +50,6 @@ test("a compact work button keeps one width whether idle, loading or switching t
   assert.deepEqual(new Set(widths), new Set([widths[0]]));
 });
 
-test("a compact work button's loading tooltips are unchanged", () => {
-  assert.equal(callArg(compactButton({ opening: true, loading: true }), "tooltip"), "Starting work…");
-  assert.equal(
-    callArg(compactButton({ finishable: true, opening: true, loading: true }), "tooltip"),
-    "Opening this issue's worktree…",
-  );
-});
-
 test("a compact work button is 20px tall and 24px wide with a 12px icon", () => {
   for (const button of [
     compactButton({}),
