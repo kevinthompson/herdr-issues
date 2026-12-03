@@ -6,8 +6,9 @@
 // (worktree-dialog.js). Edit swaps an open issue's body for a Markdown editor; Save,
 // Cmd-Enter or the issues.save key command writes it back to the tracker. Start and Continue open the
 // issue's worktree, running the repository's worktreeCommand when it has one (worktree-command.js), and Merge brings a
-// finished branch in main (merge.js) and removes its worktree. A finished session's `issues close` closes its space
-// through the removal dialog once the session is idle (close-request.js), and each issue space's name carries a mark
+// finished branch in main (merge.js) and removes its worktree. The panel closes a finished issue space, or offers
+// Close in its issue view, as the close setting says (finished-spaces.js); a session's `issues close` still closes its
+// space through the removal dialog once the session is idle (close-request.js), and each issue space's name carries a mark
 // for whether its session is working, waiting or done (space-marks.js), and each Claude terminal's tab on an issue's
 // branch is named after the issue (tab-names.js). Clicking a task-list
 // checkbox in the body saves that one change at once. A repository with no tracker, or one whose tracker
@@ -122,6 +123,7 @@ import { canOfferMerge, MergedWithProblems, mergeIssue, MergeRefusal } from "./m
 import { CLOSE_LABEL, readyCloseRequests } from "./close-request.js";
 import { SpaceIssues, spaceMarkRenames } from "./space-marks.js";
 import { BranchIssues, tabNameRenames } from "./tab-names.js";
+import { FinishedSpaces } from "./finished-spaces.js";
 import { groupSpacing } from "./group-spacing.js";
 import { idLine, detailLines } from "./row-lines.js";
 
@@ -342,7 +344,11 @@ export default class Issues extends View {
     cx.timer.every(REFRESH_CHECK_MS, (cx) => this.poll(cx));
     cx.timer.every(CLOSE_REQUEST_CHECK_MS, (cx) => closeFinishedSessions(cx));
     this.spaceIssues = new SpaceIssues();
-    cx.timer.every(CLOSE_REQUEST_CHECK_MS, () => this.markIssueSpaces());
+    this.finishedSpaces = new FinishedSpaces();
+    cx.timer.every(CLOSE_REQUEST_CHECK_MS, (cx) => {
+      this.markIssueSpaces();
+      this.closeFinishedSpaces(cx);
+    });
     this.branchIssues = new BranchIssues();
     /** @type {Map<string, string>} */
     this.panelTabNames = new Map();
@@ -915,6 +921,31 @@ export default class Issues extends View {
       this.panelTabNames.set(id, name);
       run("tab.rename", { id, name });
     }
+  }
+
+  // Closes each finished issue space the close setting closes automatically, and offers Close in the issue view of
+  // the others (finished-spaces.js).
+  /** @param {Context} cx */
+  closeFinishedSpaces(cx) {
+    const looks = this.finishedSpaces.refresh(spaces(), agents(), (space) => this.spaceIssues.issueOf(space), {
+      intervalMs: this.pollMs ?? DEFAULT_POLL_SECONDS * 1000,
+      closeSpace: (spaceId) => this.closeSpace(spaceId, cx),
+    });
+    for (const look of looks)
+      cx.spawn(async (cx) => {
+        if (await look.catch(() => false)) cx.notify();
+      });
+  }
+
+  // Removes the worktree a space shows and closes the space, through the removal dialog when a check fails.
+  /**
+   * @param {string} spaceId
+   * @param {Context} cx
+   */
+  closeSpace(spaceId, cx) {
+    closeWorktreeSpace(spaceId, { sleep: (ms) => cx.sleep(ms) }).catch((error) =>
+      notify({ title: "Could not remove the worktree", body: String(error) }),
+    );
   }
 
   // Remembers a switch to another space, which polls notice while the panel is hidden, so the panel opens
@@ -1635,6 +1666,16 @@ export default class Issues extends View {
     return { inSpace: Boolean(space), inActiveSpace: Boolean(space?.active) };
   }
 
+  // Whether the issue view offers Close for the finished space showing the issue's worktree, and what Close does.
+  /** @param {Issue} issue */
+  closeOffer(issue) {
+    const space = worktreeSpace(this.repository, issue.branch);
+    return {
+      closable: Boolean(space) && this.finishedSpaces.offersClose(space.id),
+      onCloseSpace: (/** @type {Context} */ cx) => space && this.closeSpace(space.id, cx),
+    };
+  }
+
   // The assignee's name after their avatar once it is cached, then the agent it's delegated to, if any.
   /**
    * @param {Issue} issue
@@ -2121,6 +2162,7 @@ export default class Issues extends View {
                 mergeable: this.mergeOffered(issue, cx),
                 merging: Boolean(this.openings.get(issue.id)?.merging),
                 onMerge: (cx) => this.mergeBranch(issue, cx),
+                ...this.closeOffer(issue),
                 onSave: (cx) => this.save(cx),
                 onCancel: (cx) => {
                   this.stopEditing();

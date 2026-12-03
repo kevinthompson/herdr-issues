@@ -45,7 +45,7 @@ export function spaceMarkRenames(spaceList, agentList, issueOf) {
 }
 
 /** @param {SpaceInfo} space */
-async function spaceProject(space) {
+export async function spaceProject(space) {
   const on = space.machine;
   const root = await repositoryRoot({ cwd: space.folder, on }).catch(/** @returns {null} */ () => null);
   return root ? /** @type {Project} */ ({ root, on }) : null;
