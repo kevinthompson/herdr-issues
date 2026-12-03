@@ -39,7 +39,7 @@ test("a repository without close asks", async (t) => {
   assert.equal((await closeSetting(t, repository)).out, "ask");
 });
 
-for (const close of ["ask", "auto"]) {
+for (const close of ["ask", "auto", "off"]) {
   test(`a repository's close of ${close} is printed`, async (t) => {
     const repository = createRepository(temporaryFolder(t));
     writeSettings({ repos: { [repository]: githubEntry({ close }) } });

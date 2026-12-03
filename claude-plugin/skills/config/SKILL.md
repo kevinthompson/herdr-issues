@@ -1,7 +1,7 @@
 ---
 name: config
 description: Choose where a repository's issues are tracked (a Linear team, GitHub Issues or a local Beads database), how its work is approved and reaches main (its approval, onApproval and waitForChecks settings, and whether main is pushed after a merge, its pushAfterMerge setting) and whether finished sessions close their worktrees (its close setting), by writing its entry in the Herdr app's issues.json, which the issues panel and the other issues skills read, and check the credentials that tracker needs, or set the command run in each new worktree, or the interactive command each new issue space runs, or add, list and remove the saved Linear views the issues panel offers as lists. Use when asked to configure, set up or change a repository's issue tracker or how its work is merged, or given a Linear view's URL to add, for example "/issues:config", "track this repo's issues in Linear", "set up issues for this repo", "merge this repo's work without pull requests", "don't ask before merging", "show this repo's approval setting", "add this Linear view <url>" or "add this Linear view to the issues panel: <url>".
-argument-hint: [linear <team key> | github [owner/name] | beads | view [<name>] <url> | view clear <name> | views | approval <ask|auto> [--all] | onApproval <merge|pull-request> [--all] | waitForChecks <true|false> [--all] | pushAfterMerge <true|false> [--all] | close <ask|auto> | clear <approval|onApproval|waitForChecks|pushAfterMerge|close|name> [--all] | name <name> | worktreeCommand [<command> | clear] [--all] | worktreeSetup [<command> | clear] | show]
+argument-hint: [linear <team key> | github [owner/name] | beads | view [<name>] <url> | view clear <name> | views | approval <ask|auto> [--all] | onApproval <merge|pull-request> [--all] | waitForChecks <true|false> [--all] | pushAfterMerge <true|false> [--all] | close <ask|auto|off> | clear <approval|onApproval|waitForChecks|pushAfterMerge|close|name> [--all] | name <name> | worktreeCommand [<command> | clear] [--all] | worktreeSetup [<command> | clear] | show]
 ---
 
 Set where the current repository's issues live and how its work is approved and reaches main, from `$ARGUMENTS` or by asking, and make sure this machine can reach that tracker.
@@ -46,6 +46,7 @@ The retired `merge` and `complete` keys still apply where `approval`, `onApprova
 
 - `ask` (the default): the session asks whether to close the worktree, and closes it if the person says yes.
 - `auto`: the session closes the worktree without asking.
+- `off`: the worktree stays open until the person closes it with cmd+shift+w.
 - The retired `manual` is read as `ask`. Never write it; when step 1 finds it, show it as `ask`.
 - Closing waits until the session's final message is shown, then removes the worktree without a dialog only when every removal check passes; otherwise the removal dialog opens.
 

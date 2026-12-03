@@ -29,6 +29,11 @@ export const CLOSE_CHOICES = [
     label: "Ask when work is approved",
     detail: "The session asks whether to close its worktree, and closes it if you say yes.",
   },
+  {
+    id: "off",
+    label: "Never",
+    detail: "The worktree stays open until you close it with cmd+shift+w.",
+  },
 ];
 /** @type {[string, string][]} */
 const SPACE_NAME_TOKENS = [

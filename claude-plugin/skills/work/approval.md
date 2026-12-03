@@ -28,6 +28,10 @@ Read this beside `SKILL.md` when `issues setting approval` prints `ask`: the per
    | `pull-request` | `false`         | any              | `ask`   | Pushes the branch, opens a pull request, then asks whether to close the worktree.                       |
    | `pull-request` | `true`          | any              | `auto`  | Pushes the branch, opens a pull request, waits for its checks and closes the worktree.                  |
    | `pull-request` | `true`          | any              | `ask`   | Pushes the branch, opens a pull request, waits for its checks, then asks whether to close the worktree. |
+   | `merge`        | any             | `false`          | `off`   | Merges into main.                                                                                       |
+   | `merge`        | any             | `true`           | `off`   | Merges into main and pushes main once it's verified.                                                    |
+   | `pull-request` | `false`         | any              | `off`   | Pushes the branch and opens a pull request.                                                             |
+   | `pull-request` | `true`          | any              | `off`   | Pushes the branch, opens a pull request and waits for its checks.                                       |
 
 5. When the session finds its branch already merged into main (`git merge-base --is-ancestor HEAD main`), the person approved it that way: don't merge again, but continue from the merged state. When the issue isn't done yet, main needs verifying: run **Verification** on main as `SKILL.md` step 10 says, and once it passes, finish with `issues merge --verified <issue ID>`.
 6. Once they approve in the session, leave the space's waiting mark in place while you finish, and finish as `SKILL.md` step 10 says. When `issues merge` still refuses, because main moved on while the session waited or what step 2 said to fix wasn't fixed, first withdraw the mark as `SKILL.md` step 12 says, then make the branch mergeable as step 2 does and ask again from step 3.
