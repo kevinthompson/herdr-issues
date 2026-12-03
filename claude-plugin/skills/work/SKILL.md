@@ -1,6 +1,6 @@
 ---
 name: work
-description: Work an issue from start to finish, whether it lives in Linear, in GitHub Issues or in a local Beads database. Use when asked to work on, pick up, continue or finish an issue, ticket or task, or given an issue ID or Linear URL to work, for example "work on <issue ID>", "work on <issue URL>", "pick up <issue ID>" or "continue <issue ID>". To start issues in their own worktree spaces, use /issues:start.
+description: Work an issue from start to finish, whether it lives in Linear, in GitHub Issues or in a local Beads database. Use when asked to work on, pick up, continue or finish an issue, ticket or task, or given an issue ID or Linear URL to work, for example "work on <issue ID>", "work on <issue URL>", "pick up <issue ID>" or "continue <issue ID>".
 argument-hint: <issue ID or Linear URL>
 ---
 
@@ -8,7 +8,7 @@ Work the issue named in `$ARGUMENTS` or the conversation until it is done, or un
 
 **The `issues` CLI.** When `command -v issues` fails, tell the person to run `./setup` from the herdr-issues repository, and stop.
 
-**Work in this session.** Always work the issue here, wherever the session started; never hand it to `/issues:start` or open a worktree for it.
+**Work in this session.** Always work the issue here, wherever the session started; never open a worktree for it.
 
 **Read only the parts that apply.** Read a file in this skill's base directory only when its case comes up:
 

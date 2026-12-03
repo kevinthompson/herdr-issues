@@ -64,21 +64,9 @@ It accepts issue IDs or URLs, a status, or a description of what to triage; with
 /issues:triage this issue again with the context in its comments
 ```
 
-## /issues:start
-
-Use it to start one or more issues, each in its own Herdr worktree space with a Claude session that works it. To work an issue in the current session instead, use `/issues:work`.
-
-It accepts issue IDs, or `next <N>` to start the N highest-ranked issues that are ready, with nothing blocking them. It opens each issue's worktree on the issue's branch and starts `/issues:work` in it; the session you ran it in does none of the work.
-
-```
-/issues:start #42
-/issues:start #42 #43
-/issues:start next 2
-```
-
 ## /issues:work
 
-Use it to work an issue from start to finish in the current session. To give an issue its own worktree space, use `/issues:start`.
+Use it to work an issue from start to finish in the current session. To give an issue its own worktree space, start it with the panel's **Start**.
 
 It accepts an issue ID, or a Linear issue's URL. It always works in the current session: in the issue's worktree it stays on the worktree's branch, and anywhere else it switches the current checkout to the issue's branch, creating it from main when it doesn't exist yet. It catches up on any work already on the branch, marks the issue in progress, does the work and verifies it, then follows the repository's approval settings to merge the branch into main or open its pull request.
 
