@@ -407,6 +407,24 @@ function refuseUnknownLabels(names, known, place) {
   if (unknown.length) throw new Error(`${place} has no labels named ${unknown.join(", ")}`);
 }
 
+// node_modules/issues-cli/core/trackers/search.js
+var MAX_SEARCH_RESULTS = 20;
+var MIN_SEARCHED_WORD_LENGTH = 4;
+function searchedWords(words) {
+  const split = words.join(" ").toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  return [...new Set(split.filter((word) => word.length >= MIN_SEARCHED_WORD_LENGTH))];
+}
+function bestMatches(issues, words) {
+  return issues.map((issue, index) => {
+    const title = issue.title.toLowerCase();
+    const text = `${title}
+${(issue.body ?? "").toLowerCase()}`;
+    const inText = words.filter((word) => text.includes(word)).length;
+    const inTitle = words.filter((word) => title.includes(word)).length;
+    return { issue, index, inText, inTitle };
+  }).filter(({ inText }) => inText > 0).sort((a, b) => b.inText - a.inText || b.inTitle - a.inTitle || a.index - b.index).slice(0, MAX_SEARCH_RESULTS).map(({ issue }) => issue);
+}
+
 // node_modules/issues-cli/core/trackers/github.js
 var noResult = () => null;
 var PAGE_SIZE = 50;
@@ -416,20 +434,22 @@ var BLOCKERS = 20;
 var BRANCH_SLUG_LENGTH = 50;
 var MAX_LABELS = 200;
 var COMMENTS = 100;
+var RELATED_ISSUE_FIELDS = "number state repository { nameWithOwner }";
 var ISSUE_FIELDS = `number title url createdAt updatedAt closedAt state stateReason milestone { dueOn }
   labels(first: 20) { nodes { name color } }
   author { login avatarUrl ... on User { name } }
   assignees(first: 10) { nodes { login name avatarUrl } }
-  blockedBy(first: ${BLOCKERS}) { nodes { number state repository { nameWithOwner } } }
+  blockedBy(first: ${BLOCKERS}) { nodes { ${RELATED_ISSUE_FIELDS} } }
   closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {
     nodes { number title url state isDraft headRefName repository { nameWithOwner }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }`;
-var ISSUES = (state, orderBy) => `query($owner: String!, $name: String!, $first: Int!, $after: String) {
+var ISSUES = (state, orderBy, extraFields = "") => `query($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) { issues(states: [${state}], first: $first, after: $after,
     orderBy: { field: ${orderBy}, direction: DESC }) {
-    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} } } } }`;
+    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS} ${extraFields} } } } }`;
 var ISSUE = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { issue(number: $number) { ${ISSUE_FIELDS} body
+    blocking(first: ${BLOCKERS}) { nodes { ${RELATED_ISSUE_FIELDS} } }
     comments(first: ${COMMENTS}) { nodes { author { login avatarUrl } createdAt body } } } } }`;
 var SETTABLE_STATUSES = ["todo", "in-progress", "done", "canceled"];
 var issueNumber = (id) => Number(String(id).replace(/^#/, ""));
@@ -451,9 +471,9 @@ function suggestedBranch(node) {
   const slug = node.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, BRANCH_SLUG_LENGTH).replace(/^-+|-+$/g, "");
   return slug ? `${node.number}-${slug}` : String(node.number);
 }
-function openBlockers(node, repo) {
-  return node.blockedBy.nodes.filter((blocker) => blocker.state === "OPEN").map(
-    (blocker) => blocker.repository.nameWithOwner === repo ? `#${blocker.number}` : `${blocker.repository.nameWithOwner}#${blocker.number}`
+function openIssueIds(nodes, repo) {
+  return nodes.filter((related) => related.state === "OPEN").map(
+    (related) => related.repository.nameWithOwner === repo ? `#${related.number}` : `${related.repository.nameWithOwner}#${related.number}`
   );
 }
 function toIssue(node, repo) {
@@ -481,7 +501,8 @@ function toIssue(node, repo) {
     order: null,
     labels: labels.map((label) => label.name),
     labelColors: Object.fromEntries(labels.map((label) => [label.name, `#${label.color}`])),
-    blockedBy: openBlockers(node, repo),
+    blockedBy: openIssueIds(node.blockedBy.nodes, repo),
+    blocks: node.blocking ? openIssueIds(node.blocking.nodes, repo) : null,
     branch: open?.branch ?? suggestedBranch(node),
     assignee: assignee ? assignee.name || assignee.login : "Unassigned",
     assigneeAvatar: assignee?.avatarUrl ?? null,
@@ -608,6 +629,54 @@ async function githubTracker({ root: projectRoot, on }, setting) {
     if (status === "in-progress" && !current2.assigneeLogins.length) await assignees(issue, "POST", login);
     if (status === "todo" && current2.assigneeLogins.includes(login)) await assignees(issue, "DELETE", login);
   }
+  async function restIssueId(id) {
+    const match = /^(?:([^\s/#]+\/[^\s/#]+))?#?(\d+)$/.exec(id);
+    if (!match) return null;
+    const [, issueRepo = repo, number] = match;
+    const answer = await gh([
+      "api",
+      `repos/${issueRepo}/issues/${number}`,
+      "--jq",
+      "select(.pull_request == null) | .id"
+    ]).then((stdout) => stdout.trim()).catch(noResult);
+    return answer || null;
+  }
+  async function restIssueIds(ids) {
+    const restIds = await Promise.all(ids.map(restIssueId));
+    const unknown = ids.filter((_, index) => !restIds[index]);
+    if (unknown.length) throw new Error(`${repo} has no issue ${unknown.join(", ")}`);
+    return restIds;
+  }
+  const blockedByPath = (number) => `repos/${repo}/issues/${number}/dependencies/blocked_by`;
+  const addBlocker = (number, blockerId) => gh(["api", "-X", "POST", blockedByPath(number), "-F", `issue_id=${blockerId}`]);
+  async function changeBlockers(issue, addBlockers, removeBlockers) {
+    const restIds = await restIssueIds([...addBlockers, ...removeBlockers]);
+    const added = restIds.slice(0, addBlockers.length), removed = restIds.slice(addBlockers.length);
+    if (removed.length) {
+      const blockerIds = (await gh(["api", `${blockedByPath(issue.number)}?per_page=100`, "--jq", ".[].id"])).split(
+        "\n"
+      );
+      const notBlocking = removeBlockers.filter((_, index) => !blockerIds.includes(removed[index]));
+      if (notBlocking.length) throw new Error(`${issue.id} isn't blocked by ${notBlocking.join(", ")}`);
+    }
+    for (const blockerId of added) await addBlocker(issue.number, blockerId);
+    for (const blockerId of removed) await gh(["api", "-X", "DELETE", `${blockedByPath(issue.number)}/${blockerId}`]);
+  }
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+    if (names.length) refuseUnknownLabels(names, await labels(), repo);
+    const blockerIds = await restIssueIds(blockedBy);
+    const fields = [
+      `title=${title}`,
+      `body=${body}`,
+      ...names.map((name2) => `labels[]=${name2}`),
+      ...assignToMe ? [`assignees[]=${await viewer()}`] : []
+    ];
+    const created = JSON.parse(
+      await gh(["api", "-X", "POST", `repos/${repo}/issues`, ...fields.flatMap((field) => ["-f", field])])
+    );
+    for (const blockerId of blockerIds) await addBlocker(created.number, blockerId);
+    return { id: `#${created.number}`, url: created.html_url };
+  }
   return {
     kind: "github",
     name: "GitHub",
@@ -626,11 +695,22 @@ async function githubTracker({ root: projectRoot, on }, setting) {
     deferred: () => ["done", "canceled"],
     recentlyClosed: RECENTLY_CLOSED,
     get,
+    // GitHub's own search lags behind new issues, so the open issues are read with their bodies and matched here.
+    async search(words) {
+      const wanted = searchedWords(words);
+      if (!wanted.length) return [];
+      const nodes = await issuePages(ISSUES("OPEN", "CREATED_AT", "body"), { pages: MAX_PAGES, size: PAGE_SIZE });
+      return bestMatches(
+        nodes.map((node) => toIssue(node, repo)),
+        wanted
+      );
+    },
     labels,
     // A new body only saves over the body `issue` was read with, so edits made on GitHub meanwhile are
     // never overwritten. Priority and order have nowhere to go.
-    async update(issue, { status, body, addLabels = [], removeLabels = [] }) {
+    async update(issue, { status, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (body !== void 0) {
         const current2 = await get(issue.id);
         if (!current2) throw new Error(`${issue.id} no longer exists`);
@@ -642,6 +722,10 @@ async function githubTracker({ root: projectRoot, on }, setting) {
     // Claims an unassigned issue, reopening it if it was closed.
     async start(issue) {
       await setStatus(issue, "in-progress");
+    },
+    create,
+    async comment(issue, body) {
+      await rest("POST", `issues/${issue.number}/comments`, { body });
     }
   };
 }
@@ -1163,10 +1247,14 @@ var teamOrSubTeam = (teamId) => ({
 });
 var FILTERED_ISSUES_IN_STATE = `query($filter: IssueFilter!, $state: WorkflowStateFilter, $first: Int!, $after: String) {
   issues(first: $first, after: $after, orderBy: updatedAt, filter: { and: [$filter, { state: $state }] }) { ${PAGE} } }`;
+var FILTERED_ISSUES_WITH_BODIES = `query($filter: IssueFilter!, $first: Int!, $after: String) {
+  issues(first: $first, after: $after, orderBy: updatedAt, filter: $filter) {
+    pageInfo { hasNextPage endCursor } nodes { ${ISSUE_FIELDS2} description } } }`;
 var TEAM_PROJECTS = `query($team: String!) { team(id: $team) { name
   projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) { nodes {
     id name url priority icon color status { name type } projectMilestones(first: 50) { nodes { id name sortOrder } } } } } }`;
 var ISSUE2 = `query($id: String!) { issue(id: $id) { ${ISSUE_FIELDS2} description
+  relations(first: 20) { nodes { type relatedIssue { identifier state { type name } } } }
   comments(first: ${COMMENTS2}, orderBy: createdAt) { nodes { user { name avatarUrl } botActor { name avatarUrl } createdAt body } } } }`;
 var TEAM_STATES = `query($id: String!) { team(id: $id) { states { nodes { id name type position } } } }`;
 var ASSIGNEE_AND_VIEWER = `query($id: String!) { viewer { id } issue(id: $id) { assignee { id } } }`;
@@ -1176,6 +1264,13 @@ var TEAM_LABELS = `query($team: String!, $first: Int!, $after: String) { team(id
   labels(first: $first, after: $after) { pageInfo { hasNextPage endCursor } nodes { id name isGroup parent { name } } } } }`;
 var ADD_LABEL = `mutation($id: String!, $labelId: String!) { issueAddLabel(id: $id, labelId: $labelId) { success } }`;
 var REMOVE_LABEL = `mutation($id: String!, $labelId: String!) { issueRemoveLabel(id: $id, labelId: $labelId) { success } }`;
+var TEAM_ID = `query($team: String!) { team(id: $team) { id } }`;
+var CREATE = `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`;
+var CREATE_RELATION = `mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }`;
+var DELETE_RELATION = `mutation($id: String!) { issueRelationDelete(id: $id) { success } }`;
+var BLOCKING_RELATIONS = `query($id: String!) { issue(id: $id) {
+  inverseRelations(first: 100) { nodes { id type issue { id } } } } }`;
+var CREATE_COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`;
 var labelName = (label) => label.parent ? `${label.parent.name} > ${label.name}` : label.name;
 var STATUS_TYPES = {
   triage: ["triage"],
@@ -1271,6 +1366,15 @@ async function saveLinearKey(apiKey) {
   }
   await saveInKeyFile(apiKey, await readKeyFile());
   forgetLookups();
+}
+var TEAMS = "query { teams(first: 250) { nodes { key name } } }";
+async function linearTeams() {
+  const linear = await linearClient();
+  const answer = await linear(TEAMS);
+  return (
+    /** @type {{ key: string, name: string }[]} */
+    answer.teams.nodes.map(({ key, name }) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name))
+  );
 }
 var PROJECT_STATUS_ORDER = ["started", "planned", "paused", "backlog"];
 var asRankable = (project) => (
@@ -1370,6 +1474,7 @@ function toIssue2(node, repoName) {
     project: node.project ? { id: node.project.id, name: node.project.name, color: node.project.color } : null,
     // Linear keeps finished blockers as relations; only the unfinished ones still block.
     blockedBy: node.inverseRelations.nodes.filter((relation) => relation.type === "blocks" && !isFinished(relation.issue.state)).map((relation) => relation.issue.identifier),
+    blocks: node.relations ? node.relations.nodes.filter((relation) => relation.type === "blocks" && !isFinished(relation.relatedIssue.state)).map((relation) => relation.relatedIssue.identifier) : null,
     branch: workBranch(node, pullRequests, repoName),
     assigneeId: node.assignee?.id ?? null,
     assignee: node.assignee?.name ?? "Unassigned",
@@ -1523,6 +1628,64 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
+  async function foundIssues(ids) {
+    const issues = await Promise.all(ids.map(get));
+    const unknown = ids.filter((_, index) => !issues[index]);
+    if (unknown.length) throw new Error(`Linear has no issue ${unknown.join(", ")}`);
+    return issues;
+  }
+  const relateBlocker = (linearId, blocker) => linear(CREATE_RELATION, { input: { issueId: blocker.linearId, relatedIssueId: linearId, type: "blocks" } });
+  async function changeBlockers(issue, addBlockers, removeBlockers) {
+    const found = await foundIssues([...addBlockers, ...removeBlockers]);
+    const added = found.slice(0, addBlockers.length), removed = found.slice(addBlockers.length);
+    const relations2 = removed.length ? (await linear(BLOCKING_RELATIONS, { id: issue.linearId })).issue.inverseRelations.nodes : [];
+    const relationOf = (blocker) => relations2.find((relation) => relation.type === "blocks" && relation.issue.id === blocker.linearId);
+    const notBlocking = removed.filter((blocker) => !relationOf(blocker)).map((blocker) => blocker.id);
+    if (notBlocking.length) throw new Error(`${issue.id} isn't blocked by ${notBlocking.join(", ")}`);
+    for (const blocker of added) await relateBlocker(issue.linearId, blocker);
+    for (const blocker of removed) await linear(DELETE_RELATION, { id: relationOf(blocker).id });
+  }
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+    const teamLabels = await labelsOf(repo.teamKey);
+    refuseUnknownLabels(
+      names,
+      teamLabels.map((label) => label.name),
+      `Linear team ${repo.teamKey}`
+    );
+    const blockers = await foundIssues(blockedBy);
+    const { team } = await linear(TEAM_ID, { team: repo.teamKey });
+    const input = {
+      teamId: team.id,
+      title,
+      description: body,
+      labelIds: names.map((name) => teamLabels.find((label) => label.name === name).id)
+    };
+    if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
+    const { issue } = (await linear(CREATE, { input })).issueCreate;
+    for (const blocker of blockers) await relateBlocker(issue.id, blocker);
+    return { id: issue.identifier, url: issue.url };
+  }
+  async function search(words) {
+    const wanted = searchedWords(words);
+    if (!wanted.length) return [];
+    const filter = {
+      and: [
+        { team: { key: { eq: repo.teamKey } } },
+        { state: openState() },
+        {
+          or: wanted.flatMap((word) => [
+            { title: { containsIgnoreCase: word } },
+            { description: { containsIgnoreCase: word } }
+          ])
+        }
+      ]
+    };
+    const nodes = await allPages(FILTERED_ISSUES_WITH_BODIES, { filter }, (data) => data.issues);
+    return bestMatches(
+      nodes.map((node) => toIssue2(node, repoName)),
+      wanted
+    );
+  }
   const tracker = {
     kind: "linear",
     name: "Linear",
@@ -1538,6 +1701,7 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     },
     deferred: (scopeId) => deferredGroups((findScope(scopes, scopeId)?.scope ?? scopes[0]).id),
     get,
+    search,
     async labels() {
       return (await labelsOf(repo.teamKey)).map((label) => label.name);
     },
@@ -1547,8 +1711,18 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     // A new body only saves over the description `issue` was read with, so edits made in Linear
     // meanwhile are never overwritten.
     async update(issue, fields) {
-      const { status, priority, order, body, addLabels = [], removeLabels = [] } = fields, input = {};
+      const {
+        status,
+        priority,
+        order,
+        body,
+        addLabels = [],
+        removeLabels = [],
+        addBlockers = [],
+        removeBlockers = []
+      } = fields, input = {};
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (status !== void 0) input.stateId = await stateFor(issue, status);
       if (priority !== void 0) input.priority = priority;
       if (order !== void 0) input.sortOrder = order;
@@ -1568,6 +1742,10 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
       if (!current2) throw new Error(`${issue.id} no longer exists`);
       if (!current2.assignee) input.assigneeId = viewer.id;
       await linear(UPDATE, { id: issue.linearId, input });
+    },
+    create,
+    async comment(issue, body) {
+      await linear(CREATE_COMMENT, { input: { issueId: issue.linearId, body } });
     }
   };
   return tracker;
@@ -1832,8 +2010,8 @@ function suggestedBranch2({ id, title }) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, BRANCH_SLUG_LENGTH2).replace(/^-+|-+$/g, "");
   return slug ? `${id}-${slug}` : id;
 }
-var openBlockers2 = (dependencies = []) => dependencies.filter((dependency) => dependency.dependency_type === "blocks" && dependency.status !== "closed").map((dependency) => dependency.id);
-function toIssue3(record, blockedBy, { detailed = false } = {}) {
+var openBlockers = (dependencies = []) => dependencies.filter((dependency) => dependency.dependency_type === "blocks" && dependency.status !== "closed").map((dependency) => dependency.id);
+function toIssue3(record, blockedBy, { detailed = false, blocks = null } = {}) {
   return {
     id: record.id,
     title: record.title,
@@ -1842,6 +2020,7 @@ function toIssue3(record, blockedBy, { detailed = false } = {}) {
     order: null,
     labels: record.labels ?? [],
     blockedBy,
+    blocks,
     branch: suggestedBranch2(record),
     created: record.created_at,
     creator: record.created_by || null,
@@ -1858,7 +2037,9 @@ async function hasReviewStatus(bd) {
   return value.split(",").some((entry) => entry.split(":")[0].trim() === REVIEW_STATUS);
 }
 var bdIn = (root) => async (args) => {
-  const result = await exec("bd", [...args, "--json"], { cwd: root }).catch(noResult3);
+  const textStart = args.includes("--") ? args.indexOf("--") : args.length;
+  const withJson = [...args.slice(0, textStart), "--json", ...args.slice(textStart)];
+  const result = await exec("bd", withJson, { cwd: root }).catch(noResult3);
   if (!result || result.code === 127) throw await bdMissing();
   if (result.code !== 0) throw bdFailed(result.stderr.trim().split("\n").pop() || `bd ${args[0]} failed`);
   return JSON.parse(result.stdout || "null");
@@ -1903,13 +2084,29 @@ async function beadsTracker({ root: projectRoot, on }) {
     const blocked = await bd(["blocked"]) ?? [];
     return new Map(blocked.map((issue) => [issue.id, issue.blocked_by ?? []]));
   }
+  const blockingDependencies = async (id, direction) => await bd(["dep", "list", id, `--direction=${direction}`, "--type", "blocks"]) ?? [];
   async function get(id) {
     const details = await bd(["show", String(id)]).catch(() => (
       /** @type {BeadsRecord[]} */
       []
     )) ?? [];
     const [detail] = details;
-    return detail ? toIssue3(detail, openBlockers2(detail.dependencies), { detailed: true }) : null;
+    if (!detail) return null;
+    const blocked = await blockingDependencies(detail.id, "up");
+    const blocks = blocked.filter((dependency) => dependency.status !== "closed").map((dependency) => dependency.id);
+    return toIssue3(detail, openBlockers(detail.dependencies), { detailed: true, blocks });
+  }
+  async function changeBlockers(issue, addBlockers, removeBlockers) {
+    const ids = [...addBlockers, ...removeBlockers];
+    const found = await Promise.all(ids.map(get));
+    const unknown = ids.filter((_, index) => !found[index]);
+    if (unknown.length) throw new Error(`Beads has no issue ${unknown.join(", ")}`);
+    const added = found.slice(0, addBlockers.length), removed = found.slice(addBlockers.length);
+    const blockerIds = (await blockingDependencies(issue.id, "down")).map((dependency) => dependency.id);
+    const notBlocking = removed.filter((blocker) => !blockerIds.includes(blocker.id)).map((blocker) => blocker.id);
+    if (notBlocking.length) throw new Error(`${issue.id} isn't blocked by ${notBlocking.join(", ")}`);
+    for (const blocker of added) await bd(["dep", "add", issue.id, blocker.id]);
+    for (const blocker of removed) await bd(["dep", "remove", issue.id, blocker.id]);
   }
   async function changeLabels(issue, addLabels, removeLabels) {
     const entries = await bd(["label", "list-all"]) ?? [];
@@ -1917,6 +2114,15 @@ async function beadsTracker({ root: projectRoot, on }) {
     refuseUnknownLabels([...addLabels, ...removeLabels], known, "Beads");
     for (const label of addLabels) await bd(["label", "add", issue.id, label]);
     for (const label of removeLabels) await bd(["label", "remove", issue.id, label]);
+  }
+  async function create({ title, body, labels = [], blockedBy = [] }) {
+    const blockers = await Promise.all(blockedBy.map(get));
+    const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
+    if (unknownBlockers.length) throw new Error(`Beads has no issue ${unknownBlockers.join(", ")}`);
+    const created = await bd(["create", `--title=${title}`, `--description=${body}`]);
+    for (const label of labels) await bd(["label", "add", created.id, label]);
+    for (const blocker of blockers) await bd(["dep", "add", created.id, blocker.id]);
+    return { id: created.id, url: null };
   }
   return {
     kind: "beads",
@@ -1941,11 +2147,26 @@ async function beadsTracker({ root: projectRoot, on }) {
     deferred: () => ["done"],
     recentlyClosed: RECENTLY_CLOSED2,
     get,
+    // `bd list` prints each issue's description, which `bd search` only filters on one substring at a time.
+    async search(words) {
+      const wanted = searchedWords(words);
+      if (!wanted.length) return [];
+      const [records, blockers] = await Promise.all([
+        bd(["list", "--status", unfinished, "--limit", "0"]),
+        openBlockersById()
+      ]);
+      const unfinishedRecords = records ?? [];
+      return bestMatches(
+        unfinishedRecords.map((record) => toIssue3(record, blockers.get(record.id) ?? [], { detailed: true })),
+        wanted
+      );
+    },
     // A new body only saves over the body `issue` was read with, so edits made with `bd` meanwhile are never
     // overwritten. Order has nowhere to go.
-    async update(issue, { status, priority, body, addLabels = [], removeLabels = [] }) {
+    async update(issue, { status, priority, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
       if (status !== void 0 && !toBeads[status]) throw new Error(`Beads issues can't be set to ${status}`);
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
       if (body !== void 0) {
         const current2 = await get(issue.id);
         if (!current2) throw new Error(`${issue.id} no longer exists`);
@@ -1960,6 +2181,10 @@ async function beadsTracker({ root: projectRoot, on }) {
     },
     async start(issue) {
       await bd(["update", issue.id, "--status", "in_progress"]);
+    },
+    create,
+    async comment(issue, body) {
+      await bd(["comments", "add", issue.id, "--", body]);
     }
   };
 }
@@ -1988,6 +2213,7 @@ export {
   LINEAR_KEY_PROBLEM,
   LINEAR_KEY_VARIABLE,
   MAIN_BRANCHES,
+  MAX_SEARCH_RESULTS,
   MergeRefusal,
   MergedWithProblems,
   ON_APPROVALS,
@@ -2007,6 +2233,7 @@ export {
   beadsNotInitialized,
   beadsPrefix,
   beadsTracker,
+  bestMatches,
   blockedIssues,
   branchState,
   byPosition,
@@ -2054,6 +2281,7 @@ export {
   linearKeyMissing,
   linearKeyPath,
   linearKeyUnreadable,
+  linearTeams,
   linearTracker,
   linearViews,
   loadsFor,
@@ -2085,6 +2313,7 @@ export {
   saveTrackerChoice,
   saveView,
   scopesFor,
+  searchedWords,
   settingsPath,
   settingsUnreadable,
   shortDate,

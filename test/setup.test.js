@@ -103,9 +103,11 @@ test("setup removes the issues link an earlier setup made into this checkout and
     result.stdout,
     /\[done\] Removed .*\/\.local\/bin\/issues, which an earlier setup linked to this checkout/,
   );
-  assert.match(
+  const pinnedCli = JSON.parse(readFileSync(repositoryFile("package.json"), "utf8")).dependencies["issues-cli"];
+  const installAdvice = `[todo] Install the issues command from its own repository: npm install -g ${pinnedCli}`;
+  assert.ok(
+    result.stdout.split("\n").some((line) => line.endsWith(installAdvice)),
     result.stdout,
-    /\[todo\] Install the issues command from its own repository: npm install -g github:kevinthompson\/issues-cli#v1\.0\.0$/m,
   );
 });
 
