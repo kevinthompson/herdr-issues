@@ -34,17 +34,19 @@ import {
   run,
   watchFolder,
   updates,
+  appHome,
 } from "herdr";
 import { location, repositoryRoot, mainCheckout, initializeRepository } from "./location.js";
 import { trackerFor } from "./trackers/index.js";
+import { settingsPath } from "./trackers/setting.js";
 import {
-  settingsPath,
+  panelSettingsPath,
   pollSettings,
   nameSettings,
   updateSettings,
   DEFAULT_POLL_SECONDS,
   DEFAULT_UPDATE_CHECK_HOURS,
-} from "./trackers/setting.js";
+} from "./panel-settings.js";
 import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./update.js";
 import { updateFooter } from "./update-footer.js";
 import { findScope, linearKeyPath } from "./trackers/linear.js";
@@ -765,12 +767,13 @@ export default class Issues extends View {
     cx.notify();
   }
 
-  // issues.json picks each repository's tracker, the key file holds Linear's API key, and the changed stamp says Claude just made or changed an issue, so a change to any of them refreshes
-  // the panel at once rather than at the next poll, without the lookups kept from those files. Their folder holds more than these files, so other
-  // changes there are ignored.
+  // issues.json picks each repository's tracker, the key file holds Linear's API key, the changed stamp says Claude just made or changed an issue,
+  // and issues-panel.json holds the panel's own settings, so a change to any of them refreshes the panel at once rather than at the next poll,
+  // without the lookups kept from those files. Their folders hold more than these files, so other changes there are ignored.
   /** @param {Context} cx */
   watchAppFiles(cx) {
     this.watchFiles(cx, configFolder(), [settingsPath(), linearKeyPath(), changedStampPath()]);
+    this.watchFiles(cx, appHome(), [panelSettingsPath()]);
   }
 
   /** @param {Context} cx @param {string} folder @param {string[]} files */

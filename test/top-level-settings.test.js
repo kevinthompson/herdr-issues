@@ -1,24 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
+import { removeSettingsFiles, writePanelSettings, writeSettings } from "./support/settings.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { closeSettings, worktreeCommandTemplate } from "../mod/panel-settings.js";
 import { issueSpaceName } from "../mod/space-name.js";
 import { main } from "../cli/main.js";
-
-function writeSettings(settings) {
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  writeFileSync(settingsPath(), JSON.stringify(settings));
-}
 
 const githubEntry = (extra = {}) => ({ tracker: "github", repo: "owner/name", ...extra });
 
 const startingFolder = process.cwd();
 
-beforeEach(() => forgetLookups());
+beforeEach(() => {
+  forgetLookups();
+  removeSettingsFiles();
+});
 afterEach(() => process.chdir(startingFolder));
 
 // Runs `issues setting <key>` in `repository`, returning its exit code and what it printed.
@@ -34,27 +32,34 @@ async function setting(t, repository, key) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-// A repository whose entry holds `entry`'s keys, under a top level holding `topLevel`'s.
-function repositoryWith(t, { entry = {}, topLevel = {} }) {
+// A repository whose entry holds `entry`'s keys, under a top level holding `topLevel`'s, and whose entry in the
+// panel's file holds `panelEntry`'s, under a top level holding `panelTopLevel`'s.
+function repositoryWith(t, { entry = {}, topLevel = {}, panelEntry = {}, panelTopLevel = {} }) {
   const repository = createRepository(temporaryFolder(t));
   writeSettings({ ...topLevel, repos: { [repository]: githubEntry(entry) } });
+  writePanelSettings({ ...panelTopLevel, repos: { [repository]: panelEntry } });
   return repository;
 }
 
-describe("close", () => {
-  test("the entry's wins over the top level's", async (t) => {
-    const repository = repositoryWith(t, { entry: { close: "ask" }, topLevel: { close: "auto" } });
-    assert.equal((await setting(t, repository, "close")).out, "ask");
-  });
+describe("the panel's own settings", () => {
+  const panelKeys = ["close", "name", "pollSeconds", "updateCheckHours", "worktreeCommand", "spaceName"];
 
-  test("the top level's applies without the entry's", async (t) => {
-    const repository = repositoryWith(t, { topLevel: { close: "auto" } });
-    assert.equal((await setting(t, repository, "close")).out, "auto");
-  });
-
-  test("ask applies without either", async (t) => {
+  test("are no longer settings the CLI prints", async (t) => {
     const repository = repositoryWith(t, {});
-    assert.equal((await setting(t, repository, "close")).out, "ask");
+    for (const key of panelKeys) {
+      const result = await setting(t, repository, key);
+      assert.equal(result.code, 2);
+      assert.match(result.err, new RegExp(`has no key ${key}`));
+    }
+  });
+
+  test("are ignored in issues.json, even with values the panel would refuse", async (t) => {
+    const refused = { close: "always", pollSeconds: 5, spaceName: 41, worktreeCommand: [], name: 7 };
+    const repository = repositoryWith(t, {
+      entry: { ...refused, approval: "auto" },
+      topLevel: { ...refused, updateCheckHours: 0 },
+    });
+    assert.deepEqual(await setting(t, repository, "approval"), { code: 0, out: "auto", err: "" });
   });
 });
 
@@ -218,14 +223,14 @@ describe("spaceName", () => {
 
   test("the entry's wins over the top level's", async (t) => {
     const repository = repositoryWith(t, {
-      entry: { spaceName: "<repo><issueId>" },
-      topLevel: { spaceName: "<issueId> issue" },
+      panelEntry: { spaceName: "<repo><issueId>" },
+      panelTopLevel: { spaceName: "<issueId> issue" },
     });
     assert.equal(await spaceName(repository), "name#41");
   });
 
   test("the top level's applies without the entry's", async (t) => {
-    const repository = repositoryWith(t, { topLevel: { spaceName: "<repo> <issueId>" } });
+    const repository = repositoryWith(t, { panelTopLevel: { spaceName: "<repo> <issueId>" } });
     assert.equal(await spaceName(repository), "name #41");
   });
 
@@ -236,19 +241,22 @@ describe("spaceName", () => {
 });
 
 describe("worktreeCommand", () => {
-  test("issues setting prints the entry's over the top level's", async (t) => {
+  const command = (repository) => worktreeCommandTemplate({ root: repository, on: null });
+
+  test("the entry's wins over the top level's", async (t) => {
     const repository = repositoryWith(t, {
-      entry: { worktreeCommand: "agent <issueId>" },
-      topLevel: { worktreeCommand: "other" },
+      panelEntry: { worktreeCommand: "agent <issueId>" },
+      panelTopLevel: { worktreeCommand: "other" },
     });
-    assert.deepEqual(await setting(t, repository, "worktreeCommand"), { code: 0, out: "agent <issueId>", err: "" });
+    assert.equal(await command(repository), "agent <issueId>");
   });
 
-  test("issues setting prints the top level's without the entry's, and nothing without either", async (t) => {
-    const repository = repositoryWith(t, { topLevel: { worktreeCommand: "other" } });
-    assert.equal((await setting(t, repository, "worktreeCommand")).out, "other");
-    writeSettings({ repos: { [repository]: githubEntry({}) } });
-    assert.deepEqual(await setting(t, repository, "worktreeCommand"), { code: 0, out: "", err: "" });
+  test("the top level's applies without the entry's, and none without either", async (t) => {
+    const repository = repositoryWith(t, { panelTopLevel: { worktreeCommand: "other" } });
+    assert.equal(await command(repository), "other");
+    writePanelSettings({ repos: {} });
+    forgetLookups();
+    assert.equal(await command(repository), null);
   });
 });
 
@@ -284,7 +292,6 @@ describe("worktreeFolder", () => {
 
 describe("a top level that an entry couldn't hold is refused", () => {
   const cases = [
-    { key: "close", topLevel: { close: "always" }, message: /issues\.json needs a close of ask, auto/ },
     { key: "approval", topLevel: { approval: "sometimes" }, message: /issues\.json needs an approval of ask, auto/ },
     {
       key: "onApproval",
@@ -311,8 +318,6 @@ describe("a top level that an entry couldn't hold is refused", () => {
       topLevel: { complete: "soon" },
       message: /issues\.json needs a complete of merged, pull-request-open, pull-request-passing/,
     },
-    { key: "close", topLevel: { spaceName: 41 }, message: /issues\.json has a spaceName that isn't text/ },
-    { key: "close", topLevel: { worktreeCommand: [] }, message: /issues\.json has a worktreeCommand that isn't text/ },
     {
       key: "worktreeFolder",
       topLevel: { worktreeFolder: {} },
@@ -325,6 +330,20 @@ describe("a top level that an entry couldn't hold is refused", () => {
       const result = await setting(t, repository, key);
       assert.equal(result.code, 1);
       assert.match(result.err, message);
+    });
+  }
+});
+
+describe("a panel top level that an entry couldn't hold is refused", () => {
+  const cases = [
+    [{ close: "always" }, /issues-panel\.json needs a close of ask, auto/],
+    [{ spaceName: 41 }, /issues-panel\.json has a spaceName that isn't text/],
+    [{ worktreeCommand: [] }, /issues-panel\.json has a worktreeCommand that isn't text/],
+  ];
+  for (const [panelTopLevel, message] of cases) {
+    test(`${JSON.stringify(panelTopLevel)}`, async (t) => {
+      const repository = repositoryWith(t, { panelTopLevel });
+      await assert.rejects(closeSettings({ root: repository, on: null }), message);
     });
   }
 });

@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
+import { writePanelSettings, writeSettings } from "./support/settings.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
 import { worktreeCommandArgv } from "../mod/worktree-command.js";
 import { openIssueSpace } from "../mod/issue-space.js";
 
 beforeEach(() => forgetLookups());
 
-function repository(t, entry) {
+// A repository whose issues.json entry is `entry` and whose issues-panel.json entry is `panelEntry`.
+function repository(t, entry, panelEntry = {}) {
   const root = createRepository(temporaryFolder(t), { name: "checkout" });
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  writeFileSync(settingsPath(), JSON.stringify({ repos: { [root]: entry } }));
+  writeSettings({ repos: { [root]: entry } });
+  writePanelSettings({ repos: { [root]: panelEntry } });
   return root;
 }
 
@@ -43,7 +43,7 @@ const worktreeAt =
 const issue = (number) => ({ id: `#${number}`, branch: `${number}-work` });
 
 test("Start opens a space on the main checkout named with the name setting, then the issue's space behind it", async (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name", name: "Set Name" });
+  const root = repository(t, { tracker: "github", repo: "owner/name" }, { name: "Set Name" });
   const path = join(temporaryFolder(t), "7-work");
   const { commands, issuesRuns } = stubApp(t, { issuesResult: worktreeAt(path) });
 
@@ -58,7 +58,7 @@ test("Start opens a space on the main checkout named with the name setting, then
 });
 
 test("the issue's space runs the repository's worktreeCommand, under the space already on the main checkout", async (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name", worktreeCommand: "agent <issueId>" });
+  const root = repository(t, { tracker: "github", repo: "owner/name" }, { worktreeCommand: "agent <issueId>" });
   const path = join(temporaryFolder(t), "7-work");
   const { commands } = stubApp(t, {
     spaces: [{ id: "s1", name: "name", folder: root, tabs: [] }],

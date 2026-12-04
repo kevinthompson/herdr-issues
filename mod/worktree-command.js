@@ -2,7 +2,7 @@
 // interactive command run in the space's tab through the person's login shell, or else the tab's plain shell. The
 // command's <issueId> becomes $ISSUE_ID, which the tab's environment holds, so an ID such as #41 reaches the command
 // as text rather than shell syntax. Once the command exits, the tab carries on as a login shell.
-import { worktreeCommandTemplate } from "./trackers/setting.js";
+import { worktreeCommandTemplate } from "./panel-settings.js";
 /** @import { Project } from "./trackers/index.js" */
 
 const ISSUE_ID_PLACEHOLDER = "<issueId>";

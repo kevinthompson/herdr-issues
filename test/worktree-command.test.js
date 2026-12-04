@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
+import { writePanelSettings } from "./support/settings.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
 import { worktreeCommandArgv, worktreeCommandTab } from "../mod/worktree-command.js";
-
-function writeSettings(settings) {
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  writeFileSync(settingsPath(), JSON.stringify(settings));
-}
 
 // A login shell stand-in that runs `-lic <command>` with sh and exits at once when started as the tab's shell.
 function stubLoginShell(t) {
@@ -26,16 +21,16 @@ describe("the worktree command", () => {
 
   test("opens a plain shell without a worktreeCommand", async (t) => {
     const repository = createRepository(temporaryFolder(t));
-    writeSettings({ repos: { [repository]: { tracker: "github", repo: "owner/name" } } });
+    writePanelSettings({ repos: { [repository]: {} } });
     assert.deepEqual(await worktreeCommandTab({ root: repository, on: null }, "#7"), {});
     assert.deepEqual(await worktreeCommandTab(null, "#7"), {});
   });
 
   test("runs the repository's worktreeCommand over the top level's", async (t) => {
     const repository = createRepository(temporaryFolder(t));
-    writeSettings({
+    writePanelSettings({
       worktreeCommand: "top <issueId>",
-      repos: { [repository]: { tracker: "github", repo: "owner/name", worktreeCommand: " agent <issueId> " } },
+      repos: { [repository]: { worktreeCommand: " agent <issueId> " } },
     });
     assert.deepEqual(await worktreeCommandTab({ root: repository, on: null }, "#7"), {
       argv: worktreeCommandArgv("agent <issueId>", "#7"),
@@ -44,9 +39,9 @@ describe("the worktree command", () => {
 
   test("runs the top level's worktreeCommand when the repository's is blank", async (t) => {
     const repository = createRepository(temporaryFolder(t));
-    writeSettings({
+    writePanelSettings({
       worktreeCommand: "top <issueId>",
-      repos: { [repository]: { tracker: "github", repo: "owner/name", worktreeCommand: "  " } },
+      repos: { [repository]: { worktreeCommand: "  " } },
     });
     assert.deepEqual(await worktreeCommandTab({ root: repository, on: null }, "#7"), {
       argv: worktreeCommandArgv("top <issueId>", "#7"),

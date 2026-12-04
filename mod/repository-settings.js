@@ -17,8 +17,9 @@
 // settings, with each
 // select the entry doesn't set on its choice that removes it; an entry's retired merge and complete show as the
 // approval, onApproval and waitForChecks they mean. Each change saves as it's made (settings-form.js), writing only
-// the changed keys (saveTrackerChoice, saveApprovalSettings, saveCloseSetting, saveNameSetting and
-// saveRepositorySettings in setting.js); a different tracker saves once its check passes and, for
+// the changed keys (saveTrackerChoice, saveApprovalSettings and saveRepositorySettings for worktreeSetup in
+// setting.js, and saveCloseSetting, saveNameSetting and savePanelRepositorySettings for the rest in
+// panel-settings.js); a different tracker saves once its check passes and, for
 // Linear, once a team is picked, and a poll interval that can't be saved is written once it's fixed.
 import { div } from "gpui-kit";
 import { InputState } from "gpui-base";
@@ -29,21 +30,26 @@ import { CLOSE_CHOICES, SETTING_LABELS, SettingsForm, spaceNameLabel, worktreeCo
 import { TrackerChoice, TRACKERS } from "./tracker-choice.js";
 import {
   DEFAULT_APPROVAL,
-  DEFAULT_CLOSE,
-  DEFAULT_POLL_SECONDS,
   DEFAULT_WAIT_FOR_CHECKS,
   DEFAULT_PUSH_AFTER_MERGE,
-  REPOSITORY_KEYS,
   approvalSources,
-  nameSettings,
-  parsePollSeconds,
   repositorySettings,
-  saveCloseSetting,
   saveApprovalSettings,
-  saveNameSetting,
   saveRepositorySettings,
   saveTrackerChoice,
 } from "./trackers/setting.js";
+import {
+  DEFAULT_CLOSE,
+  DEFAULT_POLL_SECONDS,
+  PANEL_REPOSITORY_KEYS,
+  closeSources,
+  nameSettings,
+  panelRepositorySettings,
+  parsePollSeconds,
+  saveCloseSetting,
+  saveNameSetting,
+  savePanelRepositorySettings,
+} from "./panel-settings.js";
 
 /** @import { AsyncContext, Context, NativeElement } from "gpui-kit" */
 /** @import { InputState as InputStateType } from "gpui-base" */
@@ -57,10 +63,13 @@ import {
 /** @typedef {ApprovalKey | "close"} ApprovalChoiceKey */
 /** @typedef {Partial<Record<ApprovalChoiceKey, string | null>>} ApprovalChoices */
 /** @typedef {"worktreeSetup" | "worktreeCommand" | "spaceName" | "pollSeconds"} RepositoryKey */
-/** @typedef {Awaited<ReturnType<typeof repositorySettings>>} RepositoryValues */
+/** @typedef {Awaited<ReturnType<typeof repositorySettings>> & Awaited<ReturnType<typeof panelRepositorySettings>>} RepositoryValues */
+/** @typedef {Awaited<ReturnType<typeof approvalSources>>} ApprovalSources */
+/** @typedef {ApprovalSources["entry"] & { close: string | null }} OwnApprovalChoices */
+/** @typedef {Omit<ApprovalSources, "entry" | "topLevel"> & { entry: OwnApprovalChoices, topLevel: OwnApprovalChoices }} ApprovalAndCloseSources */
 
 const TEAM_PICKS = "issues.settingsTeams";
-const REPOSITORY_FIELDS = /** @type {RepositoryKey[]} */ (REPOSITORY_KEYS);
+const REPOSITORY_FIELDS = /** @type {RepositoryKey[]} */ (["worktreeSetup", ...PANEL_REPOSITORY_KEYS]);
 
 /**
  * @param {SelectOption[]} choices
@@ -126,7 +135,7 @@ export class RepositorySettings extends SettingsForm {
       onTeam: (cx) => this.autosave.schedule(cx, 0),
     });
     // The entry's own approval, onApproval, waitForChecks and close, as their selects' ids, and the chosen ones.
-    /** @type {Awaited<ReturnType<typeof approvalSources>> | null} */
+    /** @type {ApprovalAndCloseSources | null} */
     this.approvalSettings = null;
     /** @type {ApprovalChoices | null} */
     this.savedApproval = null;
@@ -158,11 +167,18 @@ export class RepositorySettings extends SettingsForm {
     };
     cx.spawn(async (cx) => {
       try {
-        const [approvalSettings, name, repository] = await Promise.all([
+        const [approval, close, name, repository, panelRepository] = await Promise.all([
           approvalSources(this.project),
+          closeSources(this.project),
           nameSettings(this.project),
           repositorySettings(this.project),
+          panelRepositorySettings(this.project),
         ]);
+        const approvalSettings = {
+          ...approval,
+          entry: { ...approval.entry, close: close.entry },
+          topLevel: { ...approval.topLevel, close: close.topLevel },
+        };
         this.approvalSettings = approvalSettings;
         this.savedApproval = {
           ...approvalSettings.entry,
@@ -174,8 +190,8 @@ export class RepositorySettings extends SettingsForm {
         this.nameInput = InputState.new({ placeholder: name.defaultName, value: name.entry ?? "" });
         this.nameInput.on("change", (_e, cx) => this.edited(cx));
         this.nameInput.on("submit", (_e, cx) => this.saveNow(cx));
-        this.savedRepository = repository;
-        this.repositoryInputs = this.newRepositoryInputs(repository);
+        this.savedRepository = { ...repository, ...panelRepository };
+        this.repositoryInputs = this.newRepositoryInputs(this.savedRepository);
       } catch (/** @type {any} */ e) {
         this.error = String(e.message ?? e);
       } finally {
@@ -380,6 +396,7 @@ export class RepositorySettings extends SettingsForm {
       name = this.typedName();
     const repositoryChanges = this.repositoryChanges();
     const hasRepositoryChanges = Object.keys(repositoryChanges).length > 0;
+    const { worktreeSetup, ...panelRepositoryChanges } = repositoryChanges;
     if (!trackerChoice && !approvalChanged && !closeChanged && !nameChanged && !hasRepositoryChanges) return null;
     return {
       write: async () => {
@@ -392,7 +409,10 @@ export class RepositorySettings extends SettingsForm {
           });
         if (closeChanged) await saveCloseSetting(this.main, close);
         if (nameChanged) await saveNameSetting(this.main, name);
-        if (hasRepositoryChanges) await saveRepositorySettings(this.main, repositoryChanges);
+        if (worktreeSetup !== undefined)
+          await saveRepositorySettings(this.main, { worktreeSetup: /** @type {string | null} */ (worktreeSetup) });
+        if (Object.keys(panelRepositoryChanges).length > 0)
+          await savePanelRepositorySettings(this.main, panelRepositoryChanges);
       },
       written: () => {
         if (trackerChoice)

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
+import { writePanelSettings, writeSettings } from "./support/settings.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
 import {
   issueIdInSpaceName,
   issueIdOfSpace,
@@ -18,9 +16,8 @@ beforeEach(() => forgetLookups());
 // A repository tracked in GitHub Issues as owner/name, whose issue spaces are named by the template, if any.
 function repository(t, spaceName) {
   const root = createRepository(temporaryFolder(t));
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  const entry = { tracker: "github", repo: "owner/name", ...(spaceName ? { spaceName } : {}) };
-  writeFileSync(settingsPath(), JSON.stringify({ repos: { [root]: entry } }));
+  writeSettings({ repos: { [root]: { tracker: "github", repo: "owner/name" } } });
+  writePanelSettings({ repos: { [root]: spaceName ? { spaceName } : {} } });
   return { root, on: null };
 }
 
