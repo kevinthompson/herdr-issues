@@ -1806,7 +1806,7 @@ var init_merge = __esm({
 
 // cli/worktree.js
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdir, readFile as readFile2, rename as rename2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { access, rename as rename2, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { basename, dirname as dirname2, join as join3 } from "node:path";
 async function git3(cwd, args) {
   const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT_MS });
@@ -1816,10 +1816,6 @@ async function gitOrFail(cwd, args) {
   const result = await git3(cwd, args);
   if (!result.ok) throw new Error(lastLine(result.err) || `git ${args[0]} failed`);
   return result.out;
-}
-async function isInstalled(command) {
-  const result = await exec("sh", ["-c", 'command -v "$1"', "sh", command]).catch(() => null);
-  return result?.code === 0;
 }
 function timestamp(date) {
   const parts = [
@@ -1908,35 +1904,12 @@ async function runWorktreeSetup(path, main3) {
     throw new Error(`worktreeSetup \`${command}\` failed in ${path}; kept the worktree`);
   }
 }
-async function copyLocalClaudeSettings(path, main3) {
-  const settings = join3(".claude", "settings.local.json");
-  if (!await exists(join3(main3, settings))) return;
-  await mkdir(join3(path, ".claude"), { recursive: true });
-  await copyFile(join3(main3, settings), join3(path, settings));
-}
-async function allowEnvrc(path, main3) {
-  if (!await exists(join3(path, ".envrc")) || !await isInstalled("direnv")) return;
-  const [worktreeEnvrc, mainEnvrc] = await Promise.all(
-    [path, main3].map((folder) => readFile2(join3(folder, ".envrc")).catch(() => null))
-  );
-  if (!mainEnvrc || !worktreeEnvrc.equals(mainEnvrc)) {
-    progress(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
-    return;
-  }
-  const status2 = await exec("direnv", ["status", "--json"], { cwd: main3 });
-  const allowed = status2.code === 0 ? JSON.parse(status2.stdout)?.state?.foundRC?.allowed : null;
-  if (allowed === 0) await exec("direnv", ["allow", path]);
-}
 async function openWorktree({ cwd, branch: branch2, isNew = false }) {
   const commonDir = await git3(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir.ok) throw new Error("not in a git repository");
   const common = commonDir.out, main3 = dirname2(common);
   const { path, created } = await checkoutFolder({ branch: branch2, isNew, main: main3, common });
-  if (created) {
-    await copyLocalClaudeSettings(path, main3);
-    await runWorktreeSetup(path, main3);
-  }
-  await allowEnvrc(path, main3);
+  if (created) await runWorktreeSetup(path, main3);
   return { path, created };
 }
 var GIT_TIMEOUT_MS, RECENT_FETCH_MS, FETCH_RETRY_DELAY_MS, FETCHED_MARKER, sleep, lastLine, exists, warn, progress, hasRef, branchFolderName;
@@ -2146,7 +2119,7 @@ var main_exports = {};
 __export(main_exports, {
   main: () => main
 });
-import { readFile as readFile3 } from "node:fs/promises";
+import { readFile as readFile2 } from "node:fs/promises";
 import { text } from "node:stream/consumers";
 async function currentProject() {
   const root = await repositoryRoot({ cwd: process.cwd(), on: null });
@@ -2470,7 +2443,7 @@ async function edit(args) {
   const { id, bodyFile, readBodyHash } = editOptions(args);
   const readsStandardInput = bodyFile === "-";
   const source = readsStandardInput ? "standard input" : bodyFile;
-  const body = await (readsStandardInput ? text(process.stdin) : readFile3(bodyFile, "utf8")).catch(() => null);
+  const body = await (readsStandardInput ? text(process.stdin) : readFile2(bodyFile, "utf8")).catch(() => null);
   if (body === null) throw new Refusal(`${source}: can't be read`);
   if (!body.trim()) throw new Refusal(`${source}: is empty`);
   const issue = await refusingChanges(async () => editIssueBody(await currentTracker(), id, { body, readBodyHash }));
