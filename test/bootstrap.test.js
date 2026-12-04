@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { git, temporaryFolder } from "./support/repository.js";
@@ -23,13 +23,15 @@ function originWithInstall(folder) {
   return origin;
 }
 
+const gitFolder = dirname(execFileSync("which", ["git"], { encoding: "utf8" }).trim());
+
 // Pipes the script into bash, as curl does, with no controlling terminal.
-const runBootstrap = (home, repositoryUrl) =>
+const runBootstrap = (home, repositoryUrl, { path = process.env.PATH } = {}) =>
   spawnSync("bash", {
     encoding: "utf8",
     input: bootstrapScript,
     detached: true,
-    env: { ...process.env, HOME: home, HERDR_ISSUES_REPOSITORY_URL: repositoryUrl },
+    env: { ...process.env, HOME: home, HERDR_ISSUES_REPOSITORY_URL: repositoryUrl, PATH: path },
   });
 
 test("bootstrap clones the repository into the home folder and runs its install", (t) => {
@@ -70,4 +72,16 @@ test("bootstrap changes nothing when the clone fails", (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /couldn't clone .*the repository must be reachable/);
   assert.equal(existsSync(join(home, ".local/share/herdr-issues")), false);
+});
+
+test("bootstrap clones and runs install where herdr-app can't be found", (t) => {
+  const folder = temporaryFolder(t);
+  const origin = originWithInstall(folder);
+  const home = join(folder, "home");
+  mkdirSync(home);
+
+  const result = runBootstrap(home, origin, { path: [gitFolder, "/usr/bin", "/bin"].join(":") });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(home, ".local/share/install-ran"), "utf8"), "install ran, no-terminal\n");
 });
