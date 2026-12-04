@@ -93,28 +93,7 @@ async function writeTextFile(path, text2, expected) {
   await rename(temporary, path);
   return null;
 }
-async function listJson(command, args) {
-  const result = await exec(command, args);
-  if (result.code !== 0)
-    throw new Error(`${command} ${args.join(" ")}: ${(result.stderr || result.stdout).trim().split("\n").pop()}`);
-  return JSON.parse(result.stdout);
-}
-async function readLayout() {
-  const [listing, terminals] = await Promise.all([listJson("herdr-app", ["ls"]), listJson("hc", ["ls", "--json"])]);
-  const folderOf = new Map(terminals.terminals.map((terminal) => [terminal.address, terminal.cwd]));
-  const panes2 = listing.spaces.flatMap(
-    (space) => space.tabs.flatMap(
-      (tab) => tab.terminals.map((terminal) => ({
-        pane: terminal.pane,
-        terminal: terminal.terminal,
-        tab: tab.id,
-        cwd: folderOf.get(terminal.terminal) ?? null
-      }))
-    )
-  );
-  layout = { spaces: listing.spaces, panes: panes2 };
-}
-var DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_OUTPUT_BYTES, home, appHome, layout, spaces, panes;
+var DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_OUTPUT_BYTES, home, appHome, spaces, panes;
 var init_herdr = __esm({
   "cli/herdr.js"() {
     DEFAULT_TIMEOUT_MS = 3e4;
@@ -122,9 +101,8 @@ var init_herdr = __esm({
     MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
     home = () => homedir();
     appHome = () => process.env.HERDR_APP_HOME || join2(homedir(), ".config/herdr-app");
-    layout = { spaces: [], panes: [] };
-    spaces = () => layout.spaces;
-    panes = () => layout.panes;
+    spaces = () => [];
+    panes = () => [];
   }
 });
 
@@ -1567,7 +1545,7 @@ async function issueSpaceName(project, issueId) {
   if (!template) return issueId;
   return template.replaceAll("<repo>", repo).replaceAll("<issueId>", issueId);
 }
-var ISSUE_ID, WORKING_MARK, WAITING_MARK, DONE_MARK, SPACE_MARKS, MARK_GAP, LEADING_MARK, unmarkedSpaceName, markedSpaceName, newIssueSpaceName;
+var ISSUE_ID, WORKING_MARK, WAITING_MARK, DONE_MARK, SPACE_MARKS, LEADING_MARK;
 var init_space_name = __esm({
   "mod/space-name.js"() {
     "use strict";
@@ -1578,11 +1556,7 @@ var init_space_name = __esm({
     WAITING_MARK = "\u{F051F}";
     DONE_MARK = "\u{F0132}";
     SPACE_MARKS = { working: WORKING_MARK, waiting: WAITING_MARK, done: DONE_MARK };
-    MARK_GAP = "   ";
     LEADING_MARK = new RegExp(`^(?:${Object.values(SPACE_MARKS).join("|")}) +`, "u");
-    unmarkedSpaceName = (name) => name.replace(LEADING_MARK, "");
-    markedSpaceName = (name, state) => `${SPACE_MARKS[state]}${MARK_GAP}${unmarkedSpaceName(name)}`;
-    newIssueSpaceName = (name) => markedSpaceName(name, "working");
   }
 });
 
@@ -1861,49 +1835,9 @@ var init_merge = __esm({
   }
 });
 
-// mod/worktree-command.js
-async function worktreeCommandTab(project, issueId) {
-  const template = project ? await worktreeCommandTemplate(project) : null;
-  return template ? { argv: worktreeCommandArgv(template, issueId) } : {};
-}
-var ISSUE_ID_PLACEHOLDER, RUN_COMMAND, worktreeCommandArgv;
-var init_worktree_command = __esm({
-  "mod/worktree-command.js"() {
-    "use strict";
-    init_setting();
-    ISSUE_ID_PLACEHOLDER = "<issueId>";
-    RUN_COMMAND = `ISSUE_ID=$2 "\${SHELL:-/bin/sh}" -lic "$1"; exec "\${SHELL:-/bin/sh}" -l`;
-    worktreeCommandArgv = (template, issueId) => [
-      "sh",
-      "-c",
-      RUN_COMMAND,
-      "sh",
-      template.replaceAll(ISSUE_ID_PLACEHOLDER, "$ISSUE_ID"),
-      issueId
-    ];
-  }
-});
-
-// mod/open-behind.js
-function takesFocus(appVersion) {
-  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(appVersion ?? "")?.slice(1).map(Number);
-  if (!parts) return false;
-  const difference = parts.map((part, index) => part - LAST_VERSION_WITHOUT_FOCUS[index]).find((d) => d !== 0);
-  return difference > 0;
-}
-var LAST_VERSION_WITHOUT_FOCUS, openBehindArgs;
-var init_open_behind = __esm({
-  "mod/open-behind.js"() {
-    "use strict";
-    LAST_VERSION_WITHOUT_FOCUS = [0, 1, 15];
-    openBehindArgs = (appVersion) => takesFocus(appVersion) ? { focus: false } : {};
-  }
-});
-
 // cli/worktree.js
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdir, readFile as readFile2, rename as rename2, rmdir, stat, writeFile as writeFile2 } from "node:fs/promises";
-import { rmdirSync } from "node:fs";
+import { access, copyFile, mkdir, readFile as readFile2, rename as rename2, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { basename, dirname as dirname2, join as join3 } from "node:path";
 async function git3(cwd, args) {
   const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT_MS });
@@ -1933,7 +1867,7 @@ async function trashLeftover(path) {
   if (!await exists(path) || await exists(join3(path, ".git"))) return;
   const trashed = join3(home(), ".Trash", `${basename(path)}-${timestamp(/* @__PURE__ */ new Date())}`);
   await rename2(path, trashed);
-  console.log(`moved ${path}, left over from a removed worktree, to ${trashed}`);
+  progress(`moved ${path}, left over from a removed worktree, to ${trashed}`);
 }
 async function fetchedRecently(marker) {
   const marked = await stat(marker).catch(() => null);
@@ -1983,7 +1917,7 @@ async function checkoutFolder({ branch: branch2, isNew, main: main3, common }) {
   }
   const existing = await worktreeFor(branch2, { root: main3, on: null });
   if (existing) {
-    console.log(`reusing ${existing.path}`);
+    progress(`reusing ${existing.path}`);
     return { path: existing.path, created: false };
   }
   const path = join3(home(), ".herdr/worktrees", basename(main3), branchFolderName(branch2));
@@ -1992,7 +1926,7 @@ async function checkoutFolder({ branch: branch2, isNew, main: main3, common }) {
 }
 function runInLoginShell(command, cwd) {
   return new Promise((resolve) => {
-    const shell = spawn(process.env.SHELL || "/bin/sh", ["-lc", command], { cwd, stdio: "inherit" });
+    const shell = spawn(process.env.SHELL || "/bin/sh", ["-lc", command], { cwd, stdio: ["inherit", 2, "inherit"] });
     shell.on("error", () => resolve(false));
     shell.on("exit", (code) => resolve(code === 0));
   });
@@ -2000,9 +1934,9 @@ function runInLoginShell(command, cwd) {
 async function runWorktreeSetup(path, main3) {
   const command = (await trackerSetting({ root: main3, on: null }))?.worktreeSetup;
   if (!command) return;
-  console.log(`running worktreeSetup: ${command}`);
+  progress(`running worktreeSetup: ${command}`);
   if (!await runInLoginShell(command, path)) {
-    throw new Error(`worktreeSetup \`${command}\` failed in ${path}; kept the worktree without opening a space`);
+    throw new Error(`worktreeSetup \`${command}\` failed in ${path}; kept the worktree`);
   }
 }
 async function copyLocalClaudeSettings(path, main3) {
@@ -2017,71 +1951,14 @@ async function allowEnvrc(path, main3) {
     [path, main3].map((folder) => readFile2(join3(folder, ".envrc")).catch(() => null))
   );
   if (!mainEnvrc || !worktreeEnvrc.equals(mainEnvrc)) {
-    console.log(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
+    progress(`${path}/.envrc differs from the main checkout's; review it, then run \`direnv allow\` there`);
     return;
   }
   const status2 = await exec("direnv", ["status", "--json"], { cwd: main3 });
   const allowed = status2.code === 0 ? JSON.parse(status2.stdout)?.state?.foundRC?.allowed : null;
   if (allowed === 0) await exec("direnv", ["allow", path]);
 }
-async function withLock(lock, work) {
-  while (!await mkdir(lock).then(
-    () => true,
-    (error) => {
-      if (error.code === "EEXIST") return false;
-      throw error;
-    }
-  )) {
-    await sleep(LOCK_POLL_MS);
-  }
-  const releaseOnExit = () => {
-    try {
-      rmdirSync(lock);
-    } catch {
-    }
-  };
-  const exitOnSignal = () => process.exit(1);
-  process.on("exit", releaseOnExit).on("SIGINT", exitOnSignal).on("SIGTERM", exitOnSignal);
-  try {
-    return await work();
-  } finally {
-    process.off("exit", releaseOnExit).off("SIGINT", exitOnSignal).off("SIGTERM", exitOnSignal);
-    await rmdir(lock).catch(() => null);
-  }
-}
-async function herdrDo(action, params) {
-  const result = await exec("herdr-app", ["do", action, JSON.stringify(params)]);
-  if (result.code !== 0) throw new Error(`herdr-app do ${action}: ${lastLine(result.stderr || result.stdout)}`);
-}
-async function herdrVersion() {
-  const result = await exec("herdr-app", ["--version"]);
-  return result.code === 0 ? result.stdout.trim().split(" ").pop() : null;
-}
-async function spaceTab({ main: main3, issueId }) {
-  return issueId ? worktreeCommandTab({ root: main3, on: null }, issueId) : {};
-}
-async function showInSpace({ branch: branch2, path, main: main3, common, name, issueId }) {
-  await withLock(join3(common, SPACES_LOCK), async () => {
-    await readLayout();
-    const worktreeSpace = spaceShowing(path, null);
-    if (worktreeSpace) {
-      await herdrDo("space.select", { id: worktreeSpace.id });
-      console.log(`switched to the space already open on ${branch2}`);
-      return;
-    }
-    const behind = openBehindArgs(await herdrVersion());
-    if (!spaceShowing(main3, null)) {
-      const { name: mainName } = await nameSettings({ root: main3, on: null });
-      await herdrDo("space.new", { folder: main3, name: mainName, ...behind });
-      console.log(`opened a space on ${main3}`);
-    }
-    const tab = await spaceTab({ main: main3, issueId });
-    await herdrDo("space.new", { folder: path, name, ...tab, ...behind });
-    const running = tab.argv ? " running worktreeCommand" : "";
-    console.log(`opened ${branch2} in a Herdr space${running}`);
-  });
-}
-async function openWorktree({ cwd, branch: branch2, isNew = false, name = branch2, issueId = null }) {
+async function openWorktree({ cwd, branch: branch2, isNew = false }) {
   const commonDir = await git3(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!commonDir.ok) throw new Error("not in a git repository");
   const common = commonDir.out, main3 = dirname2(common);
@@ -2091,24 +1968,18 @@ async function openWorktree({ cwd, branch: branch2, isNew = false, name = branch
     await runWorktreeSetup(path, main3);
   }
   await allowEnvrc(path, main3);
-  if (await isInstalled("herdr-app") && await isInstalled("hc"))
-    await showInSpace({ branch: branch2, path, main: main3, common, name, issueId });
-  console.log(`cd ${path}`);
+  return { path, created };
 }
-var GIT_TIMEOUT_MS, RECENT_FETCH_MS, FETCH_RETRY_DELAY_MS, LOCK_POLL_MS, FETCHED_MARKER, SPACES_LOCK, sleep, lastLine, exists, warn, hasRef, branchFolderName;
+var GIT_TIMEOUT_MS, RECENT_FETCH_MS, FETCH_RETRY_DELAY_MS, FETCHED_MARKER, sleep, lastLine, exists, warn, progress, hasRef, branchFolderName;
 var init_worktree2 = __esm({
   "cli/worktree.js"() {
     init_herdr();
     init_worktree();
     init_setting();
-    init_worktree_command();
-    init_open_behind();
     GIT_TIMEOUT_MS = 10 * 60 * 1e3;
     RECENT_FETCH_MS = 60 * 1e3;
     FETCH_RETRY_DELAY_MS = 2e3;
-    LOCK_POLL_MS = 200;
     FETCHED_MARKER = "issues-worktree-fetched";
-    SPACES_LOCK = "issues-worktree-spaces.lock";
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     lastLine = (text2) => text2.trim().split("\n").pop();
     exists = (path) => access(path).then(
@@ -2116,6 +1987,7 @@ var init_worktree2 = __esm({
       () => false
     );
     warn = (message) => console.error(`issues: ${message}`);
+    progress = (message) => console.error(message);
     hasRef = async (cwd, ref) => (await git3(cwd, ["show-ref", "--quiet", "--verify", ref])).ok;
     branchFolderName = (branch2) => branch2.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   }
@@ -2520,7 +2392,7 @@ async function announceChange(args) {
   await touchChangedStamp();
 }
 function worktreeOptions(args) {
-  const options = { id: null, branch: null, isNew: false, name: null, issueId: null };
+  const options = { id: null, branch: null, isNew: false, json: false };
   const valueAfter = (index) => {
     if (index + 1 >= args.length) throw new Error(`worktree: ${args[index]} needs a value`);
     return args[index + 1];
@@ -2528,41 +2400,35 @@ function worktreeOptions(args) {
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
     if (arg === "--new") options.isNew = true;
+    else if (arg === "--json") options.json = true;
     else if (arg === "--branch") options.branch = valueAfter(index++);
-    else if (arg === "--name") options.name = valueAfter(index++);
-    else if (arg === "--issue") options.issueId = valueAfter(index++);
     else if (arg.startsWith("--") || options.id) throw new Error(`worktree: unexpected ${arg}`);
     else options.id = arg;
   }
   if (Boolean(options.id) === Boolean(options.branch))
     throw new Error("worktree needs an issue ID or --branch <branch>");
   if (options.id && options.isNew) throw new Error("worktree: --new goes with --branch; an issue decides it itself");
-  if (options.id && options.issueId) throw new Error("worktree: --issue goes with --branch");
   return options;
 }
 async function startBeforeOpening(issue) {
   try {
     await startIssue(await currentTracker(), issue.id);
-    console.log(`Started ${issue.id}`);
+    console.error(`Started ${issue.id}`);
   } catch (error) {
     console.error(`issues: couldn't mark ${issue.id} in progress: ${error.message}; opening its worktree anyway`);
   }
 }
-async function worktree(args) {
-  const { id, branch: branch2, isNew, name, issueId } = worktreeOptions(args);
-  const cwd = process.cwd();
-  if (!id) return openWorktree({ cwd, branch: branch2, isNew, name: name ?? branch2, issueId });
+async function issueWorktreeBranch(id) {
   const issue = await issueToWork(id);
-  console.log(`${issue.id} is on ${issue.branch}`);
+  console.error(`${issue.id} is on ${issue.branch}`);
   if (isUnstarted(issue)) await startBeforeOpening(issue);
-  const spaceName2 = newIssueSpaceName(name ?? await issueSpaceName(await currentProject(), issue.id));
-  return openWorktree({
-    cwd,
-    branch: issue.branch,
-    isNew: needsNewBranch(issue),
-    name: spaceName2,
-    issueId: issue.id
-  });
+  return { branch: issue.branch, isNew: needsNewBranch(issue) };
+}
+async function worktree(args) {
+  const options = worktreeOptions(args);
+  const { branch: branch2, isNew } = options.id ? await issueWorktreeBranch(options.id) : options;
+  const { path, created } = await openWorktree({ cwd: process.cwd(), branch: branch2, isNew });
+  console.log(options.json ? JSON.stringify({ path, created }) : `cd ${path}`);
 }
 async function merge(args) {
   const option = ["--check", "--verified"].includes(args[0]) ? args[0] : null;
@@ -2780,14 +2646,11 @@ Commands:
                            in a decision recorded in an issue comment and its branch is deliberately not merged, so
                            skip the merged-or-pull-request check but still refuse uncommitted work; --checks-recorded: failing
                            checks are recorded in an issue comment as not caused by the branch
-  worktree <id> [--name <space name>]
-                           Open the issue's branch in a worktree, in a new Herdr space named after the issue and
-                           marked working, as mark working does: \u{F0131} <space name>. An issue in triage, backlog or todo
-                           is first marked in progress, as start does; a refused start only warns. The space runs
-                           the repository's worktreeCommand setting
-  worktree --branch <branch> [--new] [--name <space name>] [--issue <id>]
-                           Open a branch in a worktree; --new: it can't be on origin yet, so don't fetch; --issue: the
-                           branch is the issue's, so the space runs the repository's worktreeCommand for it
+  worktree <id> [--json]   Create or reuse the worktree on the issue's branch and print \`cd <path>\`; --json: print
+                           { path, created } instead. An issue in triage, backlog or todo is first marked in
+                           progress, as start does; a refused start only warns. Progress goes to stderr
+  worktree --branch <branch> [--new] [--json]
+                           Create or reuse a branch's worktree; --new: it can't be on origin yet, so don't fetch
   merge <id>               Merge the issue's branch into main in the main checkout and mark the issue done, then push
                            main when pushAfterMerge is true; refuse, changing nothing, when it can't merge cleanly or
                            onApproval is pull-request. When main moved on, so the merged tree differs from the

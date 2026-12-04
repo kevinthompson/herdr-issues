@@ -95,7 +95,7 @@ A `spaceName` at the top level of `issues.json` names the issue spaces of every 
 
 ### `name`
 
-The name of the space `issues worktree` and the worktree dialog open on the repository's main checkout, which Herdr's sidebar nests the issue spaces under. Without it, or when it's blank, the space is named after the repository without its owner. Set it in a repository's entry, from the panel's settings view or with `/issues:config name <name>`; `issues setting name` prints it.
+The name of the space the panel's Start and Continue and the worktree dialog open on the repository's main checkout, which Herdr's sidebar nests the issue spaces under. Without it, or when it's blank, the space is named after the repository without its owner. Set it in a repository's entry, from the panel's settings view or with `/issues:config name <name>`; `issues setting name` prints it.
 
 ```json
 "~/Code/web": { "tracker": "linear", "team": "WEB", "name": "Web app" }
@@ -142,7 +142,7 @@ The panel's settings view and `/issues:config` change `close`, and `issues setti
 
 ### `worktreeSetup`
 
-`worktreeSetup` is a command to run in each new worktree, such as one that installs the branch's dependencies. `issues worktree` runs it once, in a worktree it has just created, before opening the worktree's space; it doesn't run again when it reuses a worktree. The command runs through your login shell (`$SHELL -lc`), so it finds the tools on your profile's `PATH` even when the Herdr app starts it, and its output is printed. When it fails, `issues worktree` says which command failed, keeps the worktree so you can finish setting it up by hand, and exits with an error without opening the space. For example, a Node app:
+`worktreeSetup` is a command to run in each new worktree, such as one that installs the branch's dependencies. `issues worktree` runs it once, in a worktree it has just created, before the panel opens the worktree's space; it doesn't run again when it reuses a worktree. The command runs through your login shell (`$SHELL -lc`), so it finds the tools on your profile's `PATH` even when the Herdr app starts it, and its output is printed to stderr. When it fails, `issues worktree` says which command failed, keeps the worktree so you can finish setting it up by hand, and exits with an error, so the panel opens no space. For example, a Node app:
 
 ```json
 "~/Code/web": { "tracker": "linear", "team": "WEB", "worktreeSetup": "npm install" }
@@ -154,7 +154,7 @@ You don't need `worktreeSetup` to carry your own Claude Code settings into workt
 
 ### `worktreeCommand`
 
-`worktreeCommand` is an interactive command that each new issue space runs in its tab, such as an agent given the issue. The panel's Start and Continue run it, and so does `issues worktree` when it's given an issue. `<issueId>` stands for the issue's ID; quote it, as in `"<issueId>"`, since an ID such as `#41` would otherwise start a shell comment. The command runs through your login shell, so it finds the tools on your profile's `PATH`, and the tab carries on as a shell once it exits. Without it, the space opens a shell. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's. For example, a Claude session working each issue:
+`worktreeCommand` is an interactive command that each new issue space runs in its tab, such as an agent given the issue. The panel's Start and Continue run it in the space they open; `issues worktree` only creates or finds the worktree and opens no space. `<issueId>` stands for the issue's ID; quote it, as in `"<issueId>"`, since an ID such as `#41` would otherwise start a shell comment. The command runs through your login shell, so it finds the tools on your profile's `PATH`, and the tab carries on as a shell once it exits. Without it, the space opens a shell. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's. For example, a Claude session working each issue:
 
 ```json
 { "worktreeCommand": "claude \"/issues:work <issueId>\"" }

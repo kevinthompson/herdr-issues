@@ -6,9 +6,7 @@ import { beforeEach, describe, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { forgetLookups } from "../mod/lookups.js";
 import { settingsPath } from "../mod/trackers/setting.js";
-import { issuesWorktreeArgs, worktreeCommandArgv, worktreeCommandTab } from "../mod/worktree-command.js";
-
-const issue = { id: "#7", branch: "7-fix-the-list" };
+import { worktreeCommandArgv, worktreeCommandTab } from "../mod/worktree-command.js";
 
 function writeSettings(settings) {
   mkdirSync(join(settingsPath(), ".."), { recursive: true });
@@ -25,19 +23,6 @@ function stubLoginShell(t) {
 
 describe("the worktree command", () => {
   beforeEach(() => forgetLookups());
-
-  test("passes the issue to issues worktree", () => {
-    assert.deepEqual(issuesWorktreeArgs(issue, { spaceName: "#7 Fix", isNew: true }), [
-      "worktree",
-      "--branch",
-      "7-fix-the-list",
-      "--new",
-      "--name",
-      "#7 Fix",
-      "--issue",
-      "#7",
-    ]);
-  });
 
   test("opens a plain shell without a worktreeCommand", async (t) => {
     const repository = createRepository(temporaryFolder(t));

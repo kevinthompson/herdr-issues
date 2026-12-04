@@ -1,48 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
+import { defaults, stubHerdr } from "./support/herdr.js";
+import { forgetLookups } from "../mod/lookups.js";
 import { settingsPath } from "../mod/trackers/setting.js";
 import { worktreeCommandArgv } from "../mod/worktree-command.js";
+import { openIssueSpace } from "../mod/issue-space.js";
 
-const issuesCli = fileURLToPath(new URL("../bin/issues", import.meta.url));
-const gitFolder = dirname(spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim());
-
-// Stub herdr-app and hc programs for a running app whose spaces are `spaces`: `herdr-app do` appends its action and
-// parameters to the calls file instead of changing any window.
-function stubApp(t, spaces) {
-  const folder = temporaryFolder(t),
-    bin = join(folder, "bin"),
-    calls = join(folder, "calls");
-  mkdirSync(bin);
-  writeFileSync(join(folder, "spaces.json"), JSON.stringify({ spaces }));
-  writeFileSync(calls, "");
-  const scripts = {
-    "herdr-app": `case "$1" in
-  ls) cat '${join(folder, "spaces.json")}' ;;
-  --version) echo "herdr-app 0.2.0" ;;
-  do) printf '%s\\t%s\\n' "$2" "$3" >> '${calls}' ;;
-esac`,
-    hc: `echo '{"terminals":[]}'`,
-  };
-  for (const [name, script] of Object.entries(scripts)) {
-    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(bin, name), 0o755);
-  }
-  const newSpaces = () =>
-    readFileSync(calls, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split("\t"))
-      .filter(([action]) => action === "space.new")
-      .map(([, params]) => JSON.parse(params));
-  const spacesOpened = () => newSpaces().map(({ folder: opened, name }) => ({ folder: opened, name }));
-  const tabsOpened = () => newSpaces().map(({ tab, argv, task }) => ({ tab, argv, task }));
-  return { bin, spacesOpened, tabsOpened };
-}
+beforeEach(() => forgetLookups());
 
 function repository(t, entry) {
   const root = createRepository(temporaryFolder(t), { name: "checkout" });
@@ -51,138 +18,112 @@ function repository(t, entry) {
   return root;
 }
 
-function runWorktree(root, bin, args) {
-  const result = spawnSync(process.execPath, [issuesCli, "worktree", ...args], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, PATH: [bin, dirname(process.execPath), gitFolder, "/usr/bin", "/bin"].join(":") },
+// A running app whose spaces are `spaces`, where `issues worktree` answers with `issuesResult` and every other
+// program runs; returns the space commands the panel runs.
+function stubApp(t, { spaces = [], issuesResult }) {
+  const commands = [];
+  const issuesRuns = [];
+  stubHerdr(t, {
+    spaces: () => spaces,
+    panes: () => [],
+    updates: () => ({ app: { version: "0.2.0" } }),
+    run: (name, args) => commands.push([name, args]),
+    exec: async (command, args, options) => {
+      if (command !== "issues") return defaults.exec(command, args, options);
+      issuesRuns.push(args);
+      return issuesResult(args);
+    },
   });
-  assert.equal(result.status, 0, result.stderr);
+  return { commands, issuesRuns };
 }
 
-const openWorktree = (root, bin, branch) => runWorktree(root, bin, ["--branch", branch]);
+const worktreeAt =
+  (path, created = true) =>
+  () => ({ code: 0, stdout: `${JSON.stringify({ path, created })}\n`, stderr: "" });
+const issue = (number) => ({ id: `#${number}`, branch: `${number}-work` });
 
-const worktreeFolder = (branch) => join(process.env.HOME, ".herdr/worktrees/checkout", branch);
+test("Start opens a space on the main checkout named with the name setting, then the issue's space behind it", async (t) => {
+  const root = repository(t, { tracker: "github", repo: "owner/name", name: "Set Name" });
+  const path = join(temporaryFolder(t), "7-work");
+  const { commands, issuesRuns } = stubApp(t, { issuesResult: worktreeAt(path) });
 
-test("issues worktree names the space it opens on the main checkout with the repository's name", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name" });
-  const { bin, spacesOpened } = stubApp(t, []);
+  const opened = await openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: true });
 
-  openWorktree(root, bin, "default-name");
-
-  assert.deepEqual(spacesOpened(), [
-    { folder: root, name: "name" },
-    { folder: worktreeFolder("default-name"), name: "default-name" },
+  assert.deepEqual(opened, { path, created: true });
+  assert.deepEqual(issuesRuns, [["worktree", "--branch", "7-work", "--new", "--json"]]);
+  assert.deepEqual(commands, [
+    ["space.new", { folder: root, name: "Set Name", focus: false }],
+    ["space.new", { folder: path, name: "#7", focus: false }],
   ]);
 });
 
-test("issues worktree names the main checkout's space with the name setting", (t) => {
-  const root = repository(t, { tracker: "beads", name: "Set Name" });
-  const { bin, spacesOpened } = stubApp(t, []);
-
-  openWorktree(root, bin, "set-name");
-
-  assert.deepEqual(spacesOpened(), [
-    { folder: root, name: "Set Name" },
-    { folder: worktreeFolder("set-name"), name: "set-name" },
-  ]);
-});
-
-test("issues worktree finds a named space on the main checkout by its folder and opens no other", (t) => {
-  const root = repository(t, { tracker: "beads", name: "Set Name" });
-  const { bin, spacesOpened } = stubApp(t, [{ id: "s1", name: "Set Name", folder: root, tabs: [] }]);
-
-  openWorktree(root, bin, "existing-space");
-
-  assert.deepEqual(spacesOpened(), [{ folder: worktreeFolder("existing-space"), name: "existing-space" }]);
-});
-
-const WORKING = "\u{F0131}";
-
-// A gh program whose GitHub Issues hold only issue #7, open, unassigned, unblocked and titled `title`.
-function stubGh(bin, title) {
-  const issue = {
-    number: 7,
-    title,
-    url: "https://github.com/owner/name/issues/7",
-    body: "",
-    createdAt: "2026-01-01T00:00:00Z",
-    updatedAt: "2026-01-01T00:00:00Z",
-    closedAt: null,
-    state: "OPEN",
-    stateReason: null,
-    milestone: null,
-    labels: { nodes: [] },
-    assignees: { nodes: [] },
-    blockedBy: { nodes: [] },
-    closedByPullRequestsReferences: { nodes: [] },
-  };
-  writeFileSync(join(bin, "issue.json"), JSON.stringify({ data: { repository: { issue } } }));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat '${join(bin, "issue.json")}'\n`);
-  chmodSync(join(bin, "gh"), 0o755);
-}
-
-test("issues worktree <id> opens the issue's space marked working", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name", spaceName: "<repo> <issueId>" });
-  const { bin, spacesOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
-  stubGh(bin, "Mark it");
-
-  runWorktree(root, bin, ["#7"]);
-
-  assert.deepEqual(spacesOpened(), [{ folder: worktreeFolder("7-mark-it"), name: `${WORKING}   name #7` }]);
-});
-
-test("issues worktree <id> --name marks the name it's given, replacing any mark", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name" });
-  const { bin, spacesOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
-  stubGh(bin, "Name it");
-
-  runWorktree(root, bin, ["#7", "--name", "\u{F0132}   Chosen"]);
-
-  assert.deepEqual(spacesOpened(), [{ folder: worktreeFolder("7-name-it"), name: `${WORKING}   Chosen` }]);
-});
-
-test("issues worktree <id> selects a space already open on the branch without renaming it", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name" });
-  const { bin, spacesOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
-  stubGh(bin, "Keep it");
-  runWorktree(root, bin, ["#7"]);
-  writeFileSync(
-    join(bin, "..", "spaces.json"),
-    JSON.stringify({
-      spaces: [
-        { id: "s1", name: "name", folder: root, tabs: [] },
-        { id: "s2", name: "#7", folder: worktreeFolder("7-keep-it"), tabs: [] },
-      ],
-    }),
-  );
-
-  runWorktree(root, bin, ["#7"]);
-
-  assert.equal(spacesOpened().length, 1);
-});
-
-test("issues worktree <id> opens the issue's space running the repository's worktreeCommand", (t) => {
+test("the issue's space runs the repository's worktreeCommand, under the space already on the main checkout", async (t) => {
   const root = repository(t, { tracker: "github", repo: "owner/name", worktreeCommand: "agent <issueId>" });
-  const { bin, tabsOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
-  stubGh(bin, "Run it");
+  const path = join(temporaryFolder(t), "7-work");
+  const { commands } = stubApp(t, {
+    spaces: [{ id: "s1", name: "name", folder: root, tabs: [] }],
+    issuesResult: worktreeAt(path),
+  });
 
-  runWorktree(root, bin, ["#7"]);
+  await openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: false });
 
-  assert.deepEqual(tabsOpened(), [
-    { tab: undefined, argv: worktreeCommandArgv("agent <issueId>", "#7"), task: undefined },
+  assert.deepEqual(commands, [
+    ["space.new", { folder: path, name: "#7", argv: worktreeCommandArgv("agent <issueId>", "#7"), focus: false }],
   ]);
 });
 
-test("issues worktree --branch --issue runs the worktreeCommand for the issue, and plain --branch doesn't", (t) => {
-  const root = repository(t, { tracker: "github", repo: "owner/name", worktreeCommand: "agent <issueId>" });
-  const { bin, tabsOpened } = stubApp(t, [{ id: "s1", name: "name", folder: root, tabs: [] }]);
+test("Continue selects the space already showing the worktree", async (t) => {
+  const root = repository(t, { tracker: "github", repo: "owner/name" });
+  const path = join(temporaryFolder(t), "7-work");
+  const { commands } = stubApp(t, {
+    spaces: [
+      { id: "s1", name: "name", folder: root, tabs: [] },
+      { id: "s2", name: "#7", folder: path, tabs: [] },
+    ],
+    issuesResult: worktreeAt(path, false),
+  });
 
-  runWorktree(root, bin, ["--branch", "7-pass-the-issue", "--issue", "#7"]);
-  openWorktree(root, bin, "plain");
+  await openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: false });
+
+  assert.deepEqual(commands, [["space.select", { id: "s2" }]]);
+});
+
+test("concurrent opens in one repository open one space on the main checkout", async (t) => {
+  const root = repository(t, { tracker: "github", repo: "owner/name" });
+  const folder = temporaryFolder(t);
+  const { commands } = stubApp(t, {
+    issuesResult: (args) => worktreeAt(join(folder, args[2]))(),
+  });
+
+  await Promise.all([
+    openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: true }),
+    openIssueSpace(issue(8), { root }, { spaceName: "#8", isNew: true }),
+  ]);
 
   assert.deepEqual(
-    tabsOpened().map(({ argv }) => argv),
-    [worktreeCommandArgv("agent <issueId>", "#7"), undefined],
+    commands.map(([, { folder: opened }]) => opened),
+    [root, join(folder, "7-work"), join(folder, "8-work")],
   );
+});
+
+test("without issues installed, nothing opens and the panel falls back to the worktree dialog", async (t) => {
+  const root = repository(t, { tracker: "github", repo: "owner/name" });
+  const { commands } = stubApp(t, {
+    issuesResult: () => {
+      throw Object.assign(new Error("spawn issues ENOENT"), { code: "ENOENT" });
+    },
+  });
+
+  assert.equal(await openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: true }), null);
+  assert.deepEqual(commands, []);
+});
+
+test("a failed issues worktree opens no space and reports its last line", async (t) => {
+  const root = repository(t, { tracker: "github", repo: "owner/name" });
+  const { commands } = stubApp(t, {
+    issuesResult: () => ({ code: 1, stdout: "", stderr: "running worktreeSetup\nissues: worktreeSetup failed\n" }),
+  });
+
+  await assert.rejects(openIssueSpace(issue(7), { root }, { spaceName: "#7", isNew: true }), /worktreeSetup failed/);
+  assert.deepEqual(commands, []);
 });
