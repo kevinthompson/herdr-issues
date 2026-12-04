@@ -4,17 +4,18 @@
 # Updates this checkout to origin/main and runs its setup. The README's install command clones the
 # repository into ~/.local/share/herdr-issues when it isn't there and runs this script, so the
 # same command installs and updates. It changes nothing when the checkout has local changes, isn't
-# on main or can't fast-forward, or when the issues mod is linked to another checkout and the person
-# doesn't agree to repoint it. It prints its output as a step in setup's style, through
+# on main or can't fast-forward, or when the issues mod, or without Herdr's mod link the issues command, is
+# linked to another checkout and the person doesn't agree to repoint it. It prints its output as a step in setup's style, through
 # scripts/terminal-output.sh.
 
 # The body is one function, read whole before it runs, since the fast-forward can rewrite this file.
 install() {
   set -euo pipefail
 
-  local repo_root mod_link current_link branch
+  local repo_root mod_link cli_link branch
   repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
   mod_link="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/issues"
+  cli_link="$HOME/.local/bin/issues"
 
   # shellcheck source=scripts/terminal-output.sh
   source "$repo_root/scripts/terminal-output.sh"
@@ -32,17 +33,29 @@ install() {
   branch=$(git -C "$repo_root" symbolic-ref --quiet --short HEAD || true)
   [[ $branch == main ]] || fail "$repo_root is not on main; run git switch main in it and run the install command again"
 
-  # A link to the checkout itself is what older installs made.
+  # A link to the checkout itself is what older installs made. Without Herdr there is no mod link, so the
+  # CLI's link says which checkout setup last installed from.
+  local linked="" linked_to="" repointed=""
   if [[ -L $mod_link ]]; then
-    current_link=$(readlink "$mod_link")
-    if [[ $current_link != "$repo_root/mod" && $current_link != "$repo_root" ]]; then
-      ask_question "The issues mod is linked to $current_link, another checkout. Repoint them?" \
-        "That is another copy of the herdr-issues repository, usually one cloned to work on the mod, whose ./setup linked Herdr to it." \
-        "Repointing makes Herdr load the mod, the issues command run, and Claude Code install the plugin from $repo_root instead, so they follow this install's updates." \
-        "The other checkout itself stays as it is; running ./setup in it later points them back to it."
-      [[ -t 0 ]] || fail "Standard input is not a terminal, so nothing was changed; run the install command in a terminal to choose"
-      answer_yes || fail "Nothing was changed"
+    linked_to=$(readlink "$mod_link")
+    if [[ $linked_to != "$repo_root/mod" && $linked_to != "$repo_root" ]]; then
+      linked="The issues mod"
+      repointed="Herdr load the mod, the issues command run, and Claude Code install the plugin"
     fi
+  elif [[ -L $cli_link ]]; then
+    linked_to=$(readlink "$cli_link")
+    if [[ $linked_to != "$repo_root/bin/issues" ]]; then
+      linked="The issues command"
+      repointed="the issues command run, and Claude Code install the plugin,"
+    fi
+  fi
+  if [[ -n $linked ]]; then
+    ask_question "$linked is linked to $linked_to, another checkout. Repoint them?" \
+      "That is another copy of the herdr-issues repository, usually one cloned for development, whose ./setup installed from it." \
+      "Repointing makes $repointed from $repo_root instead, so they follow this install's updates." \
+      "The other checkout itself stays as it is; running ./setup in it later points them back to it."
+    [[ -t 0 ]] || fail "Standard input is not a terminal, so nothing was changed; run the install command in a terminal to choose"
+    answer_yes || fail "Nothing was changed"
   fi
 
   git -C "$repo_root" fetch --quiet origin main
