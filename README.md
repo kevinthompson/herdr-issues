@@ -29,7 +29,7 @@ You need `git` and Node.js 22.15 or later. The install always adds the `issues` 
 curl -fsSL https://raw.githubusercontent.com/kevinthompson/herdr-issues/main/bootstrap | bash
 ```
 
-Run the same command again to update. Start a new Claude Code session to load the plugin. In Herdr, **Cmd-Shift-I** collapses or expands the Issues panel, and **Cmd-R** refreshes its list while it's focused.
+Run the same command again to update. Start a new Claude Code session to load the plugin, which the install adds from the [kevinthompson/claude-marketplace](https://github.com/kevinthompson/claude-marketplace) marketplace. In Herdr, **Cmd-Shift-I** collapses or expands the Issues panel, and **Cmd-R** refreshes its list while it's focused.
 
 ## Configure
 
