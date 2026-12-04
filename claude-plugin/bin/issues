@@ -1427,10 +1427,6 @@ async function closeSettings(project) {
   const setting2 = await trackerSetting(project), settings = await topLevelSettings();
   return { close: closeChoice(setting2?.close) ?? closeChoice(settings.close) ?? DEFAULT_CLOSE };
 }
-async function spaceNameTemplate(project) {
-  const setting2 = await trackerSetting(project), settings = await topLevelSettings();
-  return setting2?.spaceName?.trim() || settings.spaceName?.trim() || null;
-}
 async function worktreeCommandTemplate(project) {
   const setting2 = await trackerSetting(project), settings = await topLevelSettings();
   return setting2?.worktreeCommand?.trim() || settings.worktreeCommand?.trim() || null;
@@ -1530,33 +1526,6 @@ var init_trackers = __esm({
     init_github();
     init_beads();
     init_setting();
-  }
-});
-
-// mod/space-name.js
-async function spaceTemplate(project) {
-  const template = await spaceNameTemplate(project);
-  if (!template) return { template: null, repo: "" };
-  const repo = template.includes("<repo>") ? await repositoryName(await mainCheckout(project.root, project.on), await trackerSetting(project)) : "";
-  return { template, repo };
-}
-async function issueSpaceName(project, issueId) {
-  const { template, repo } = await spaceTemplate(project);
-  if (!template) return issueId;
-  return template.replaceAll("<repo>", repo).replaceAll("<issueId>", issueId);
-}
-var ISSUE_ID, WORKING_MARK, WAITING_MARK, DONE_MARK, SPACE_MARKS, LEADING_MARK;
-var init_space_name = __esm({
-  "mod/space-name.js"() {
-    "use strict";
-    init_location();
-    init_setting();
-    ISSUE_ID = String.raw`[A-Z][A-Z0-9]*-\d+|#\d+`;
-    WORKING_MARK = "\u{F0131}";
-    WAITING_MARK = "\u{F051F}";
-    DONE_MARK = "\u{F0132}";
-    SPACE_MARKS = { working: WORKING_MARK, waiting: WAITING_MARK, done: DONE_MARK };
-    LEADING_MARK = new RegExp(`^(?:${Object.values(SPACE_MARKS).join("|")}) +`, "u");
   }
 });
 
@@ -2245,10 +2214,6 @@ async function branch(args) {
     );
   else console.log(issue.branch);
 }
-async function spaceName([id]) {
-  if (!id) throw new Error("space-name needs an issue ID");
-  console.log(await issueSpaceName(await currentProject(), id));
-}
 async function setting([key]) {
   const settings = SETTINGS[key];
   if (!settings)
@@ -2599,7 +2564,6 @@ var init_main = __esm({
     init_github();
     init_beads();
     init_issue();
-    init_space_name();
     init_merge();
     init_shared_context();
     init_worktree2();
@@ -2612,7 +2576,6 @@ Commands:
   show <id> [--json]       Print an issue as the tracker reads it: title, status, labels, blockers, branch, pull requests
                            and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
-  space-name <id>          Print the name of the issue's worktree space, from the repository's spaceName setting
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours or
                            worktreeCommand
@@ -2721,7 +2684,6 @@ Options:
       tracker,
       show,
       branch,
-      "space-name": spaceName,
       setting,
       auth,
       context,
