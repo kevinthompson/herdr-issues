@@ -150,7 +150,17 @@ The panel's settings view and `/issues:config` change `close`, and `issues setti
 
 A repository whose own git hook already sets up new worktrees leaves `worktreeSetup` unset.
 
-You don't need `worktreeSetup` to carry your own Claude Code settings into worktrees: before it runs, `issues worktree` copies the main checkout's `.claude/settings.local.json`, which git ignores, into each worktree it creates. A worktree it reuses keeps the copy it got when it was created.
+`issues worktree` copies nothing else into a new worktree. The command runs in the new worktree, and the main checkout is the first path `git worktree list` prints, so a script it runs can copy files git ignores from there, such as `.claude/settings.local.json`, or run `direnv allow`.
+
+### `worktreeFolder`
+
+`worktreeFolder` is the folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>/<repository>/<branch>`, written with `~` for your home folder. Empty uses `~/.local/share/issues/worktrees`. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's:
+
+```json
+{ "worktreeFolder": "~/worktrees" }
+```
+
+A branch that already has a worktree keeps using it wherever it is, so changing `worktreeFolder` moves no existing worktree. `issues setting worktreeFolder` prints the folder that applies.
 
 ### `worktreeCommand`
 

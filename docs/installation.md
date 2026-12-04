@@ -103,4 +103,4 @@ It asks before each of these, and keeps them unless you answer yes:
 
 Without a terminal to ask in, it keeps all four and prints how to remove each. Running it again is safe, and says when there is nothing left to remove.
 
-It leaves issue worktrees in `~/.herdr/worktrees/` and their Herdr spaces, and the Linear MCP server in Claude Code; remove that with `claude mcp remove linear`.
+It leaves issue worktrees, under the [`worktreeFolder`](configuration.md#worktreefolder) setting's folder (`~/.local/share/issues/worktrees/` by default) or in `~/.herdr/worktrees/`, and their Herdr spaces, and the Linear MCP server in Claude Code; remove that with `claude mcp remove linear`.
