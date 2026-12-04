@@ -2,9 +2,9 @@
 
 ## Requirements
 
-- [Herdr](https://herdr.dev/) (`herdr-app`), opened at least once so `~/.config/herdr-app/keys.json` exists
-- Claude Code (`claude`), only for the `issues:*` skills and the Claude hooks; without it, setup installs the panel and the `issues` command and skips the plugin with a warning, and running setup again after installing Claude Code adds it
 - `git`
+- [Herdr](https://herdr.dev/) (`herdr-app`), only for the Issues panel, opened at least once so `~/.config/herdr-app/keys.json` exists; without it, setup installs the `issues` command and the plugin and skips the panel, its keys and its layout with a warning, and running setup again after installing Herdr adds them
+- Claude Code (`claude`), only for the `issues:*` skills and the Claude hooks; without it, setup skips the plugin with a warning, and running setup again after installing Claude Code adds it
 - Node.js (`node`) 22.15 or later, for the `issues` command; setup offers to install it with Homebrew or devbox (see below)
 - the [GitHub CLI](https://cli.github.com) (`gh`), for repositories tracked in GitHub Issues
 - for repositories tracked in Linear, a personal Linear API key and the Linear MCP server in Claude Code; [Configuration](configuration.md#credentials) explains creating the key and adding the server
@@ -18,7 +18,7 @@ Run this command:
 curl -fsSL https://raw.githubusercontent.com/kevinthompson/herdr-issues/main/bootstrap | bash
 ```
 
-It downloads the repository's `bootstrap` script, which clones the repository into `~/.local/share/herdr-issues` when it isn't there, then runs that checkout's `install` script, which brings it up to date with `origin/main` and runs its `setup` script. Keep the folder: Herdr loads the panel, the `issues` command and the Claude plugin from it.
+It downloads the repository's `bootstrap` script, which clones the repository into `~/.local/share/herdr-issues` when it isn't there, then runs that checkout's `install` script, which brings it up to date with `origin/main` and runs its `setup` script. Keep the folder: the `issues` command, the Claude plugin and Herdr's panel all run from it.
 
 To read the scripts before running them, clone the repository yourself and run its `install` script, which does the same:
 
@@ -26,18 +26,23 @@ To read the scripts before running them, clone the repository yourself and run i
 d="$HOME/.local/share/herdr-issues"; [ -d "$d" ] || git clone https://github.com/kevinthompson/herdr-issues.git "$d" && "$d/install"
 ```
 
-If the Issues panel is already linked to another clone, such as one you develop in, the command says so and asks before pointing everything at `~/.local/share/herdr-issues`; without a terminal to ask in, it changes nothing.
+If the Issues panel, or without Herdr the `issues` command, is already linked to another clone, such as one you develop in, the command says so and asks before pointing everything at `~/.local/share/herdr-issues`; without a terminal to ask in, it changes nothing.
 
 When `node` is missing or older than 22.15, setup offers to install it before it changes anything: with devbox (`devbox global add nodejs`) when its global profile lists packages, and with Homebrew (`brew install node`) when `brew` is installed, asking which to use when both apply. It finds the new `node` and carries on. After a devbox install it warns when your shell profile doesn't evaluate `devbox global shellenv`, since Herdr and Claude Code won't find `node` until it does. Without a terminal, without either package manager, or when you decline, it installs nothing and stops.
 
-The setup script:
+The setup script always:
+
+- links the `issues` command to `~/.local/bin/issues`, refusing to replace a file there that isn't a link, and warning if that folder isn't on your `PATH`;
+- with Claude Code installed, adds the checkout as the `herdr-issues` plugin marketplace and installs the `issues@herdr-issues` plugin.
+
+With Herdr installed, it also:
 
 - links the checkout's `mod/` folder, which holds the panel, to `~/.config/herdr-app/mods/issues`, where Herdr loads it;
 - adds the panel's keys to `~/.config/herdr-app/keys.json`, keeping any key you already bound to something else;
-- adds the checkout as the `herdr-issues` plugin marketplace and installs the `issues@herdr-issues` plugin;
 - offers to add the Issues panel beside the side panel of one of your layouts, or of a new copy of Herdr's `main` layout. Herdr's shipped layouts can't be changed, so it never edits them;
-- when the layout with the Issues panel isn't the one Herdr shows, offers to switch to it, or says how to;
-- links the `issues` command to `~/.local/bin/issues`, refusing to replace a file there that isn't a link, and warning if that folder isn't on your `PATH`.
+- when the layout with the Issues panel isn't the one Herdr shows, offers to switch to it, or says how to.
+
+The repository settings stay in `~/.config/herdr-app/issues.json` with or without Herdr.
 
 If you skipped the layout step or ran setup without a terminal, run `./setup` again, or follow the steps it printed.
 
@@ -73,7 +78,7 @@ If you installed from your own clone with `./setup`, run `./uninstall` in it ins
 
 The uninstall script removes:
 
-- the `~/.config/herdr-app/mods/issues` and `~/.local/bin/issues` links, when they point into the checkout it runs from; anything else at those paths stays, and it says so;
+- the `~/.local/bin/issues` and, with Herdr, `~/.config/herdr-app/mods/issues` links, when they point into the checkout it runs from; anything else at those paths stays, and it says so;
 - each of the panel's keys in `~/.config/herdr-app/keys.json` that is still bound to the panel's action, keeping any you rebound;
 - the `issues@herdr-issues` plugin and the `herdr-issues` plugin marketplace from Claude Code;
 - `~/.local/share/herdr-issues` itself, last, when it runs from there.
