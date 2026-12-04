@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { commitFile, git, temporaryFolder } from "./support/repository.js";
@@ -26,11 +26,14 @@ function installedCheckout(folder) {
   return { seed, origin, checkout };
 }
 
-const runInstall = (checkout, appHome) =>
+const gitFolder = dirname(execFileSync("which", ["git"], { encoding: "utf8" }).trim());
+
+// Runs install where herdr-app can't be found unless `path` gives a PATH that has it.
+const runInstall = (checkout, appHome, { path = [gitFolder, "/usr/bin", "/bin"].join(":") } = {}) =>
   spawnSync(join(checkout, "install"), {
     encoding: "utf8",
     input: "",
-    env: { ...process.env, HERDR_APP_HOME: appHome },
+    env: { ...process.env, HERDR_APP_HOME: appHome, PATH: path },
   });
 
 const pushToOrigin = (seed, origin, file) => {
@@ -95,5 +98,21 @@ test("install refuses without a terminal when the mod is linked to another check
     result.stdout,
     /Repointing makes Herdr load the mod, the issues command run, and Claude Code install the plugin from/,
   );
+  assert.match(result.stderr, /Standard input is not a terminal/);
+});
+
+test("install refuses without a terminal when the issues command, without a mod link, is linked to another checkout", (t) => {
+  const folder = temporaryFolder(t);
+  const { checkout } = installedCheckout(folder);
+  const cliLink = join(process.env.HOME, ".local/bin/issues");
+  mkdirSync(dirname(cliLink), { recursive: true });
+  symlinkSync(join(folder, "elsewhere/bin/issues"), cliLink);
+  t.after(() => rmSync(cliLink));
+
+  const result = runInstall(checkout, join(folder, "herdr-app"));
+
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /The issues command is linked to .*elsewhere\/bin\/issues, another checkout/);
+  assert.match(result.stdout, /Repointing makes the issues command run, and Claude Code install the plugin, from/);
   assert.match(result.stderr, /Standard input is not a terminal/);
 });

@@ -275,3 +275,23 @@ test("uninstall refuses in a linked worktree and changes nothing", (t) => {
   assert.equal(readFileSync(join(installed.appHome, "keys.json"), "utf8"), keys);
   assert.equal(existsSync(`${installed.log}.plugin`), true);
 });
+
+test("uninstall removes the CLI link and the plugin from a home without Herdr", (t) => {
+  const folder = temporaryFolder(t);
+  const home = join(folder, "home");
+  const appHome = join(home, ".config/herdr-app");
+  const checkout = createCheckout(join(folder, "clone"));
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  symlinkSync(join(checkout, "bin/issues"), join(home, ".local/bin/issues"));
+  const bin = join(folder, "bin");
+  const log = join(folder, "claude.log");
+  stubClaude(bin, log);
+
+  const result = runUninstall(checkout, { home, appHome, bin });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(isLink(join(home, ".local/bin/issues")), false);
+  assert.match(readFileSync(log, "utf8"), /plugin uninstall issues@herdr-issues\n/);
+  assert.equal(existsSync(appHome), false);
+  assert.match(result.stdout, /Done\./);
+});

@@ -23,7 +23,7 @@ Claude sessions in Herdr know which issues the panel lists and which one is open
 
 ## Install
 
-You need [Herdr](https://herdr.dev/), opened at least once, `git` and Node.js 22.15 or later. [Claude Code](https://claude.com/product/claude-code) is needed only for the `issues:*` skills; the panel works without it. [Installation](docs/installation.md#requirements) lists what each tracker needs.
+You need `git` and Node.js 22.15 or later. The install always adds the `issues` command, adds the `issues:*` skills when [Claude Code](https://claude.com/product/claude-code) is installed, and adds the Issues panel when [Herdr](https://herdr.dev/) is installed and has been opened at least once. Either works without the other. [Installation](docs/installation.md#requirements) lists what each tracker needs.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kevinthompson/herdr-issues/main/bootstrap | bash
