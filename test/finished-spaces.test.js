@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { FinishedSpaces } from "../mod/finished-spaces.js";
 import { forgetLookups } from "../mod/lookups.js";
-import { settingsPath } from "../mod/trackers/setting.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
+import { writePanelSettings, writeSettings } from "./support/settings.js";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
 
 const PULL_REQUEST = { state: "OPEN", url: "https://github.com/owner/name/pull/9" };
@@ -13,7 +13,7 @@ const PULL_REQUEST = { state: "OPEN", url: "https://github.com/owner/name/pull/9
 beforeEach(() => forgetLookups());
 
 // A space showing a linked worktree on `feature`, whose one commit is merged into main unless `unmerged`, in a
-// repository whose issues.json entry holds `settings`. `pullRequest` is what gh pr view prints for the branch and
+// repository whose entries hold `settings`, its close in issues-panel.json and the rest in issues.json. `pullRequest` is what gh pr view prints for the branch and
 // `checks` what gh pr checks prints.
 function finishedSpace(t, settings, { unmerged = false, pullRequest = null, checks = [] } = {}) {
   const folder = temporaryFolder(t);
@@ -22,11 +22,9 @@ function finishedSpace(t, settings, { unmerged = false, pullRequest = null, chec
   git(repository, "worktree", "add", "-q", "-b", "feature", worktree);
   commitFile(worktree, "work.txt", "work\n");
   if (!unmerged) git(repository, "merge", "-q", "--ff-only", "feature");
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  writeFileSync(
-    settingsPath(),
-    JSON.stringify({ repos: { [repository]: { tracker: "github", repo: "owner/name", ...settings } } }),
-  );
+  const { close, ...trackerSettings } = settings;
+  writeSettings({ repos: { [repository]: { tracker: "github", repo: "owner/name", ...trackerSettings } } });
+  writePanelSettings({ repos: { [repository]: close ? { close } : {} } });
   const space = { id: "s1", name: "#12", named: true, machine: null, folder: worktree, tabs: [{ id: "tab" }] };
   stubHerdr(t, {
     spaces: () => [space],

@@ -223,6 +223,24 @@ test(
 );
 
 test(
+  "uninstall answered yes also deletes the panel's issues-panel.json in Herdr's folder",
+  { skip: !python && "needs python3 for a pseudo-terminal" },
+  (t) => {
+    const installed = installedHome(temporaryFolder(t));
+    const panelSettings = join(installed.appHome, "issues-panel.json");
+    writeJson(panelSettings, { close: "auto" });
+
+    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y"]);
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /Delete the issues settings and Linear API key \(.*issues-panel\.json.*\)\?/);
+    assert.match(result.stdout, /Deleted .*\.config\/herdr-app\/issues-panel\.json/);
+    for (const deleted of [panelSettings, installed.settings, installed.linearKey])
+      assert.equal(existsSync(deleted), false);
+  },
+);
+
+test(
   "uninstall answered yes also deletes the issues.json and linear.json an earlier version left in Herdr's folder",
   { skip: !python && "needs python3 for a pseudo-terminal" },
   (t) => {

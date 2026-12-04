@@ -1,83 +1,96 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
-import { forgetLookups } from "../mod/lookups.js";
 import {
+  readPanelSettings,
+  readSettings,
+  removeSettingsFiles,
+  writePanelSettings,
+  writeSettings,
+} from "./support/settings.js";
+import { forgetLookups } from "../mod/lookups.js";
+import { saveTopLevelSettings, settingsPath, topLevelSettings } from "../mod/trackers/setting.js";
+import {
+  panelSettingsPath,
+  panelTopLevelSettings,
   parseUpdateCheckHours,
-  saveTopLevelSettings,
-  settingsPath,
-  topLevelSettings,
-} from "../mod/trackers/setting.js";
+  savePanelTopLevelSettings,
+} from "../mod/panel-settings.js";
 
-function writeSettings(settings) {
-  mkdirSync(join(settingsPath(), ".."), { recursive: true });
-  writeFileSync(settingsPath(), JSON.stringify(settings));
-}
-
-const readSettings = () => JSON.parse(readFileSync(settingsPath(), "utf8"));
-
-beforeEach(() => forgetLookups());
+beforeEach(() => {
+  forgetLookups();
+  removeSettingsFiles();
+});
 
 const repos = {
-  "~/Code/web": { tracker: "linear", team: "WEB", close: "manual", workPrompt: "Web rules" },
+  "~/Code/web": { tracker: "linear", team: "WEB", workPrompt: "Web rules" },
   "/elsewhere": { tracker: "beads" },
 };
+const panelRepos = { "~/Code/web": { close: "manual" } };
 
 test("saving changes only the given top-level keys and keeps repos and every other key", async () => {
-  writeSettings({ pollSeconds: 30, futureSetting: { kept: true }, close: "ask", repos });
+  writeSettings({ futureSetting: { kept: true }, approval: "ask", repos });
 
-  await saveTopLevelSettings({
-    close: "auto",
-    approval: "auto",
-    onApproval: "pull-request",
-    waitForChecks: true,
-    worktreeCommand: "  agent <issueId>\n",
-  });
+  await saveTopLevelSettings({ approval: "auto", onApproval: "pull-request", waitForChecks: true });
 
   assert.deepEqual(readSettings(), {
-    pollSeconds: 30,
     futureSetting: { kept: true },
-    close: "auto",
     approval: "auto",
     onApproval: "pull-request",
     waitForChecks: true,
-    worktreeCommand: "agent <issueId>",
     repos,
   });
   assert.deepEqual(Object.keys(readSettings()).at(-1), "repos");
-  assert.equal((await topLevelSettings()).close, "auto");
+  assert.equal((await topLevelSettings()).approval, "auto");
+});
+
+test("saving the panel's top level changes only the given keys and keeps repos and every other key", async () => {
+  writePanelSettings({ pollSeconds: 30, futureSetting: { kept: true }, close: "ask", repos: panelRepos });
+
+  await savePanelTopLevelSettings({ close: "auto", worktreeCommand: "  agent <issueId>\n" });
+
+  assert.deepEqual(readPanelSettings(), {
+    pollSeconds: 30,
+    futureSetting: { kept: true },
+    close: "auto",
+    worktreeCommand: "agent <issueId>",
+    repos: panelRepos,
+  });
+  assert.deepEqual(Object.keys(readPanelSettings()).at(-1), "repos");
+  assert.equal((await panelTopLevelSettings()).close, "auto");
 });
 
 test("a null or blank value removes the key", async () => {
-  writeSettings({ worktreeCommand: "agent", spaceName: "<repo><issueId>", updateCheckHours: 12, repos });
+  writePanelSettings({
+    worktreeCommand: "agent",
+    spaceName: "<repo><issueId>",
+    updateCheckHours: 12,
+    repos: panelRepos,
+  });
 
-  await saveTopLevelSettings({ worktreeCommand: null, spaceName: "  ", updateCheckHours: undefined });
+  await savePanelTopLevelSettings({ worktreeCommand: null, spaceName: "  ", updateCheckHours: undefined });
 
-  assert.deepEqual(readSettings(), { repos });
+  assert.deepEqual(readPanelSettings(), { repos: panelRepos });
 });
 
 test("saving without a file creates one with only the given keys", async () => {
-  rmSync(settingsPath(), { force: true });
+  await savePanelTopLevelSettings({ spaceName: "<issueId>", pollSeconds: 120 });
+  await saveTopLevelSettings({ approval: "auto" });
 
-  await saveTopLevelSettings({ spaceName: "<issueId>", pollSeconds: 120 });
-
-  assert.deepEqual(readSettings(), { spaceName: "<issueId>", pollSeconds: 120 });
+  assert.deepEqual(readPanelSettings(), { spaceName: "<issueId>", pollSeconds: 120 });
+  assert.deepEqual(readSettings(), { approval: "auto" });
 });
 
 test("a value or pair the top level couldn't hold, or a repository-only key, writes nothing", async () => {
   writeSettings({ merge: "pull-request", complete: "pull-request-open", repos });
   const before = readFileSync(settingsPath(), "utf8");
   const refusals = [
-    [{ close: "always" }, /close must be one of ask, auto/],
-    [{ close: "manual" }, /close must be one of ask, auto/],
     [{ approval: "sometimes" }, /issues\.json needs an approval of ask, auto/],
     [{ waitForChecks: "yes" }, /issues\.json needs a waitForChecks of true or false/],
     [{ pushAfterMerge: "yes" }, /issues\.json needs a pushAfterMerge of true or false/],
     [{ merge: "auto" }, /merge isn't a setting for every repository/],
-    [{ pollSeconds: 5 }, /pollSeconds that's a whole number of seconds, 10 or more/],
-    [{ updateCheckHours: 0.5 }, /updateCheckHours that's a whole number of hours/],
     [{ tracker: "beads" }, /tracker isn't a setting for every repository/],
+    [{ close: "auto" }, /close isn't a setting for every repository/],
   ];
   for (const [changes, message] of refusals) {
     await assert.rejects(saveTopLevelSettings(changes), message);
@@ -86,17 +99,30 @@ test("a value or pair the top level couldn't hold, or a repository-only key, wri
   assert.ok(existsSync(settingsPath()));
 });
 
+test("a value the panel's top level couldn't hold, or a key it doesn't take, writes nothing", async () => {
+  writePanelSettings({ repos: panelRepos });
+  const before = readFileSync(panelSettingsPath(), "utf8");
+  const refusals = [
+    [{ close: "always" }, /close must be one of ask, auto/],
+    [{ close: "manual" }, /close must be one of ask, auto/],
+    [{ pollSeconds: 5 }, /pollSeconds that's a whole number of seconds, 10 or more/],
+    [{ updateCheckHours: 0.5 }, /updateCheckHours that's a whole number of hours/],
+    [{ name: "App" }, /name isn't a panel setting for every repository/],
+    [{ approval: "auto" }, /approval isn't a panel setting for every repository/],
+  ];
+  for (const [changes, message] of refusals) {
+    await assert.rejects(savePanelTopLevelSettings(changes), message);
+    assert.equal(readFileSync(panelSettingsPath(), "utf8"), before);
+  }
+});
+
 test("saving a approval setting removes the retired merge and complete, and other saves keep them", async () => {
   writeSettings({ merge: "pull-request", complete: "pull-request-passing", repos });
-
-  await saveTopLevelSettings({ close: "auto" });
-  assert.deepEqual(readSettings(), { merge: "pull-request", complete: "pull-request-passing", close: "auto", repos });
 
   await saveTopLevelSettings({ pushAfterMerge: true });
   assert.deepEqual(readSettings(), {
     merge: "pull-request",
     complete: "pull-request-passing",
-    close: "auto",
     pushAfterMerge: true,
     repos,
   });
@@ -104,7 +130,6 @@ test("saving a approval setting removes the retired merge and complete, and othe
 
   await saveTopLevelSettings({ approval: "ask", onApproval: "pull-request", waitForChecks: false });
   assert.deepEqual(readSettings(), {
-    close: "auto",
     approval: "ask",
     onApproval: "pull-request",
     waitForChecks: false,

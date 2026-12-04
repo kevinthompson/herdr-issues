@@ -1330,20 +1330,6 @@ async function readSettingsText() {
   await run2("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
   return readTextOrNull(settingsPath());
 }
-function checkPollSeconds(value, where) {
-  if (value == null || typeof value === "number" && Number.isInteger(value) && value >= MIN_POLL_SECONDS) return;
-  throw badSetting(`${where} needs a pollSeconds that's a whole number of seconds, ${MIN_POLL_SECONDS} or more`);
-}
-function checkUpdateCheckHours(value) {
-  if (value == null || typeof value === "number" && Number.isInteger(value) && value >= MIN_UPDATE_CHECK_HOURS)
-    return;
-  throw badSetting(
-    `issues.json needs an updateCheckHours that's a whole number of hours, ${MIN_UPDATE_CHECK_HOURS} or more`
-  );
-}
-function checkChoice(value, name, choices, where) {
-  if (value != null && !choices.includes(value)) throw badSetting(`${where} needs a ${name} of ${choices.join(", ")}`);
-}
 function checkApproval({ approval, onApproval, waitForChecks, pushAfterMerge, merge: merge2, complete } = (
   /** @type {Record<string, any>} */
   {}
@@ -1362,19 +1348,9 @@ function checkApproval({ approval, onApproval, waitForChecks, pushAfterMerge, me
     throw badApprovalSetting(`${where} needs a complete of ${RETIRED_COMPLETES.join(", ")}`);
 }
 function checkSharedSettings(settings, where) {
-  checkPollSeconds(settings?.pollSeconds, where);
-  if (settings?.spaceName != null && typeof settings.spaceName !== "string")
-    throw badSetting(`${where} has a spaceName that isn't text`);
-  if (settings?.worktreeCommand != null && typeof settings.worktreeCommand !== "string")
-    throw badSetting(`${where} has a worktreeCommand that isn't text`);
   if (settings?.worktreeFolder != null && typeof settings.worktreeFolder !== "string")
     throw badSetting(`${where} has a worktreeFolder that isn't text`);
-  checkChoice(closeChoice(settings?.close), "close", CLOSES, where);
   checkApproval(settings ?? {}, where);
-}
-function checkTopLevel(settings) {
-  checkSharedSettings(settings, "issues.json");
-  checkUpdateCheckHours(settings?.updateCheckHours);
 }
 async function trackerSetting({ root, on }) {
   if (on != null) return null;
@@ -1390,17 +1366,7 @@ async function trackerSetting({ root, on }) {
   checkSharedSettings(setting2, `issues.json's ${key}`);
   if (setting2.worktreeSetup != null && typeof setting2.worktreeSetup !== "string")
     throw badSetting(`issues.json's ${key} has a worktreeSetup that isn't text`);
-  if (setting2.name != null && typeof setting2.name !== "string")
-    throw badSetting(`issues.json's ${key} has a name that isn't text`);
   return setting2;
-}
-async function pollSettings(project) {
-  const setting2 = await trackerSetting(project), settings = await readCheckedSettings();
-  return { pollSeconds: setting2?.pollSeconds ?? settings?.pollSeconds ?? DEFAULT_POLL_SECONDS };
-}
-async function updateSettings() {
-  const settings = await readCheckedSettings();
-  return { updateCheckHours: settings?.updateCheckHours ?? DEFAULT_UPDATE_CHECK_HOURS };
 }
 function ownApproval(source) {
   const retired = RETIRED_MERGE_MEANINGS[source?.merge] ?? {};
@@ -1425,31 +1391,11 @@ async function resolveApprovalSettings(main3, setting2, topLevel = null) {
     pushAfterMerge: entry.pushAfterMerge ?? top.pushAfterMerge ?? DEFAULT_PUSH_AFTER_MERGE
   };
 }
-async function closeSettings(project) {
-  const setting2 = await trackerSetting(project), settings = await topLevelSettings();
-  return { close: closeChoice(setting2?.close) ?? closeChoice(settings.close) ?? DEFAULT_CLOSE };
-}
-async function worktreeCommandTemplate(project) {
-  const setting2 = await trackerSetting(project), settings = await topLevelSettings();
-  return setting2?.worktreeCommand?.trim() || settings.worktreeCommand?.trim() || null;
-}
 async function worktreeFolder(project) {
   const setting2 = await trackerSetting(project), settings = await topLevelSettings();
   return expandHome(setting2?.worktreeFolder?.trim() || settings.worktreeFolder?.trim() || DEFAULT_WORKTREE_FOLDER);
 }
-async function repositoryName(main3, setting2) {
-  if (setting2?.tracker === "github") return (await githubRepository(main3, setting2)).split("/").pop();
-  return main3.split("/").pop();
-}
-async function nameSettings(project) {
-  return resolveNameSettings(await mainCheckout(project.root, project.on), await trackerSetting(project));
-}
-async function resolveNameSettings(main3, setting2) {
-  const entry = setting2?.name?.trim() || null;
-  const defaultName = await repositoryName(main3, setting2).catch(() => repositoryName(main3, null));
-  return { name: entry ?? defaultName, entry, defaultName };
-}
-var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, CLOSES, DEFAULT_CLOSE, RETIRED_CLOSE, closeChoice, DEFAULT_POLL_SECONDS, MIN_POLL_SECONDS, DEFAULT_UPDATE_CHECK_HOURS, DEFAULT_WORKTREE_FOLDER, MIN_UPDATE_CHECK_HOURS, expandHome, cachedSettings, readTextOrNull, readSettings, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS, TOP_LEVEL_KEYS;
+var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, DEFAULT_WORKTREE_FOLDER, expandHome, cachedSettings, readTextOrNull, readSettings, checkTopLevel, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS;
 var init_setting = __esm({
   "mod/trackers/setting.js"() {
     "use strict";
@@ -1469,15 +1415,7 @@ var init_setting = __esm({
     DEFAULT_PUSH_AFTER_MERGE = false;
     RETIRED_MERGES = ["auto", "review", "pull-request"];
     RETIRED_COMPLETES = ["merged", "pull-request-open", "pull-request-passing"];
-    CLOSES = ["ask", "auto", "off"];
-    DEFAULT_CLOSE = "ask";
-    RETIRED_CLOSE = "manual";
-    closeChoice = (close) => close === RETIRED_CLOSE ? "ask" : close ?? null;
-    DEFAULT_POLL_SECONDS = 60;
-    MIN_POLL_SECONDS = 10;
-    DEFAULT_UPDATE_CHECK_HOURS = 6;
     DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
-    MIN_UPDATE_CHECK_HOURS = 1;
     expandHome = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
     cachedSettings = cachedLookup();
     readTextOrNull = (path) => readTextFile(path).catch(
@@ -1488,6 +1426,7 @@ var init_setting = __esm({
       const text2 = await readSettingsText();
       return text2 === null ? null : parseSettings(text2);
     });
+    checkTopLevel = (settings) => checkSharedSettings(settings, "issues.json");
     readCheckedSettings = async () => {
       const settings = await readSettings();
       checkTopLevel(settings);
@@ -1508,14 +1447,6 @@ var init_setting = __esm({
     RETIRED_APPROVAL_KEYS = ["merge", "complete"];
     APPROVAL_QUESTION_KEYS = [...APPROVAL_KEYS, "pushAfterMerge"];
     SETUP_KEYS = ["tracker", "team", "repo", ...APPROVAL_QUESTION_KEYS, ...RETIRED_APPROVAL_KEYS];
-    TOP_LEVEL_KEYS = [
-      ...APPROVAL_QUESTION_KEYS,
-      "close",
-      "spaceName",
-      "worktreeCommand",
-      "pollSeconds",
-      "updateCheckHours"
-    ];
   }
 });
 
@@ -2558,8 +2489,7 @@ Commands:
                            and body; --json: the whole issue, with the bodyHash edit needs. Comments aren't included
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
-                           waitForChecks, pushAfterMerge, close, name, pollSeconds, updateCheckHours,
-                           worktreeCommand or worktreeFolder
+                           waitForChecks, pushAfterMerge or worktreeFolder
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
@@ -2637,11 +2567,6 @@ Options:
       onApproval: approvalSettings,
       waitForChecks: approvalSettings,
       pushAfterMerge: approvalSettings,
-      close: closeSettings,
-      name: nameSettings,
-      pollSeconds: pollSettings,
-      updateCheckHours: updateSettings,
-      worktreeCommand: async (project) => ({ worktreeCommand: await worktreeCommandTemplate(project) ?? "" }),
       worktreeFolder: async (project) => ({ worktreeFolder: await worktreeFolder(project) })
     };
     AUTH_CHECKS = {

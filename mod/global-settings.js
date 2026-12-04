@@ -1,4 +1,5 @@
-// The settings at issues.json's top level, which apply to every repository without its own: the settings view's
+// The settings at the top level of issues.json and of the panel's issues-panel.json, which apply to every repository
+// without its own: the settings view's
 // Global form (settings.js). It shows only the settings that have a top-level version, under the Repository form's
 // section headings except Tracker (GLOBAL_SECTIONS in settings-fields.js). Approval: whether a session asks for
 // approval of its work, approval; how the branch then gets into main, onApproval; whether a session waits for
@@ -10,7 +11,8 @@
 // often the panel polls each tracker, pollSeconds, and checks for its own update, updateCheckHours, each a whole
 // number before it can be saved. Each opens on the top level's value. Each select leads with a Default choice and each field
 // shows the default as placeholder, and either removes the key, so the default applies. Each change saves as it's
-// made (settings-form.js), writing only the changed keys with saveTopLevelSettings (setting.js); a field holding a
+// made (settings-form.js), writing only the changed keys, the approval settings with saveTopLevelSettings
+// (setting.js) and the rest with savePanelTopLevelSettings (panel-settings.js); a field holding a
 // value that can't be saved writes nothing until it's fixed.
 import { div } from "gpui-kit";
 import { InputState } from "gpui-base";
@@ -20,19 +22,24 @@ import { CLEAR_CHOICE, GLOBAL_SECTIONS, yesNoChoiceId, globalSettingsFields, yes
 import { CLOSE_CHOICES, SETTING_LABELS, SettingsForm, spaceNameLabel, worktreeCommandLabel } from "./settings-form.js";
 import {
   DEFAULT_APPROVAL,
-  DEFAULT_CLOSE,
-  DEFAULT_POLL_SECONDS,
-  DEFAULT_UPDATE_CHECK_HOURS,
   DEFAULT_WAIT_FOR_CHECKS,
   DEFAULT_PUSH_AFTER_MERGE,
   APPROVAL_QUESTION_KEYS,
-  closeChoice,
   ownApproval,
-  parsePollSeconds,
-  parseUpdateCheckHours,
   saveTopLevelSettings,
   topLevelSettings,
 } from "./trackers/setting.js";
+import {
+  DEFAULT_CLOSE,
+  DEFAULT_POLL_SECONDS,
+  DEFAULT_UPDATE_CHECK_HOURS,
+  PANEL_TOP_LEVEL_KEYS,
+  closeChoice,
+  panelTopLevelSettings,
+  parsePollSeconds,
+  parseUpdateCheckHours,
+  savePanelTopLevelSettings,
+} from "./panel-settings.js";
 
 /** @import { AsyncContext, Context, NativeElement } from "gpui-kit" */
 /** @import { InputState as InputStateType } from "gpui-base" */
@@ -122,10 +129,10 @@ export class GlobalSettings extends SettingsForm {
     };
     cx.spawn(async (cx) => {
       try {
-        const settings = await topLevelSettings();
+        const [settings, panelSettings] = await Promise.all([topLevelSettings(), panelTopLevelSettings()]);
         /** @param {string} key */
         const value = (key) => {
-          const raw = /** @type {Record<string, string | number | boolean | undefined>} */ (settings)[key];
+          const raw = /** @type {Record<string, string | number | boolean | undefined>} */ (panelSettings)[key];
           return typeof raw === "string" ? raw.trim() || null : (raw ?? null);
         };
         this.saved = {
@@ -232,8 +239,16 @@ export class GlobalSettings extends SettingsForm {
   saveRequest() {
     const changes = this.changes();
     if (Object.keys(changes).length === 0) return null;
+    /** @param {(key: string) => boolean} where */
+    const changesWhere = (where) => Object.fromEntries(Object.entries(changes).filter(([key]) => where(key)));
+    const panelChanges = changesWhere((key) => PANEL_TOP_LEVEL_KEYS.includes(key)),
+      trackerChanges = changesWhere((key) => !PANEL_TOP_LEVEL_KEYS.includes(key));
     return {
-      write: () => saveTopLevelSettings(changes),
+      write: async () => {
+        if (Object.keys(trackerChanges).length > 0) await saveTopLevelSettings(trackerChanges);
+        if (Object.keys(panelChanges).length > 0)
+          await savePanelTopLevelSettings(/** @type {Record<string, string | number | null>} */ (panelChanges));
+      },
       written: () => {
         this.saved = { ...this.saved, ...changes };
       },

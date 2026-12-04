@@ -7,7 +7,7 @@
 import { exec, run, updates } from "herdr";
 import { mainCheckout } from "./location.js";
 import { openBehindArgs } from "./open-behind.js";
-import { nameSettings } from "./trackers/setting.js";
+import { nameSettings } from "./panel-settings.js";
 import { spaceShowing } from "./worktree.js";
 import { worktreeCommandTab } from "./worktree-command.js";
 

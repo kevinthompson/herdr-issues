@@ -13,13 +13,12 @@ Run without arguments, it asks which tracker to use: a Linear team, GitHub Issue
 - the tracker: `linear <team key>`, `github [owner/name]` or `beads`;
 - a Linear repository's [saved views](configuration.md#views): `view [<name>] <url>` adds one, naming it from Linear when the name is left out, `view clear <name>` removes one, and `views` lists them;
 - how work is approved and reaches main: `approval <ask|auto>`, `onApproval <merge|pull-request>`, `waitForChecks <true|false>` and `pushAfterMerge <true|false>`;
-- whether the issues panel closes finished issues' worktrees: `close <ask|auto|off>`;
-- the repository's space name: `name <name>`;
 - the command run in each new worktree: `worktreeSetup <command>`;
-- the folder new worktrees go under: `worktreeFolder <folder>`;
-- the interactive command each new issue space runs: `worktreeCommand <command>`.
+- the folder new worktrees go under: `worktreeFolder <folder>`.
 
-`clear <setting>` removes a setting, `--all` applies the approval settings, `worktreeCommand` and `worktreeFolder` to every repository, and `show` prints the current settings.
+`clear <setting>` removes a setting, `--all` applies the approval settings and `worktreeFolder` to every repository, and `show` prints the current settings.
+
+The settings only the panel uses, such as the command each new issue space runs and whether finished worktrees close, are [set in the panel's settings view](configuration.md#the-panels-settings).
 
 ```
 /issues:config github

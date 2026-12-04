@@ -19,7 +19,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, exec, home, updates } from "herdr";
 import { openBehindArgs } from "./open-behind.js";
-import { nameSettings } from "./trackers/setting.js";
+import { nameSettings } from "./panel-settings.js";
 import { removalFindings, removalVerdict, PASS, LOSS } from "./removal.js";
 import { git, place, repoOf, removalInFlight, startRemoval, forgetRemoval } from "./worktree-removal.js";
 /** @import { WorktreeRemoval } from "./worktree-removal.js" */
