@@ -50,7 +50,8 @@ import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./upda
 import { updateFooter } from "./update-footer.js";
 import { findScope, linearKeyPath } from "./trackers/linear.js";
 import { forgetLookups } from "./lookups.js";
-import { publishScope, publishOpenIssue, contextFolder, changedStampPath } from "./scope-context.js";
+import { publishScope, publishOpenIssue, changedStampPath } from "./scope-context.js";
+import { configFolder } from "./config-folder.js";
 import { listedScopeName, headerTitleText, listsProject } from "./listed-scope.js";
 import { listFilters } from "./filters.js";
 import { filterRow, ROW_PADDING_X_PX } from "./filter-row.js";
@@ -771,7 +772,7 @@ export default class Issues extends View {
   /** @param {Context} cx */
   watchAppFiles(cx) {
     this.watchFiles(cx, appHome(), [settingsPath(), linearKeyPath()]);
-    this.watchFiles(cx, contextFolder(), [changedStampPath()]);
+    this.watchFiles(cx, configFolder(), [changedStampPath()]);
   }
 
   /** @param {Context} cx @param {string} folder @param {string[]} files */
