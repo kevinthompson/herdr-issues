@@ -252,6 +252,36 @@ describe("worktreeCommand", () => {
   });
 });
 
+describe("worktreeFolder", () => {
+  test("issues setting prints the entry's over the top level's, with ~ expanded", async (t) => {
+    const repository = repositoryWith(t, {
+      entry: { worktreeFolder: "~/entry" },
+      topLevel: { worktreeFolder: "/top" },
+    });
+    assert.equal((await setting(t, repository, "worktreeFolder")).out, join(process.env.HOME, "entry"));
+  });
+
+  test("issues setting prints the top level's without the entry's", async (t) => {
+    const repository = repositoryWith(t, { topLevel: { worktreeFolder: "/top" } });
+    assert.equal((await setting(t, repository, "worktreeFolder")).out, "/top");
+  });
+
+  test("issues setting prints ~/.local/share/issues/worktrees without either", async (t) => {
+    const repository = repositoryWith(t, {});
+    assert.equal(
+      (await setting(t, repository, "worktreeFolder")).out,
+      join(process.env.HOME, ".local/share/issues/worktrees"),
+    );
+  });
+
+  test("an entry's that isn't text is refused", async (t) => {
+    const repository = repositoryWith(t, { entry: { worktreeFolder: 7 } });
+    const result = await setting(t, repository, "worktreeFolder");
+    assert.equal(result.code, 1);
+    assert.match(result.err, /has a worktreeFolder that isn't text/);
+  });
+});
+
 describe("a top level that an entry couldn't hold is refused", () => {
   const cases = [
     { key: "close", topLevel: { close: "always" }, message: /issues\.json needs a close of ask, auto/ },
@@ -283,6 +313,11 @@ describe("a top level that an entry couldn't hold is refused", () => {
     },
     { key: "close", topLevel: { spaceName: 41 }, message: /issues\.json has a spaceName that isn't text/ },
     { key: "close", topLevel: { worktreeCommand: [] }, message: /issues\.json has a worktreeCommand that isn't text/ },
+    {
+      key: "worktreeFolder",
+      topLevel: { worktreeFolder: {} },
+      message: /issues\.json has a worktreeFolder that isn't text/,
+    },
   ];
   for (const { key, topLevel, message } of cases) {
     test(`${JSON.stringify(topLevel)}`, async (t) => {

@@ -152,6 +152,16 @@ A repository whose own git hook already sets up new worktrees leaves `worktreeSe
 
 `issues worktree` copies nothing else into a new worktree. The command runs in the new worktree, and the main checkout is the first path `git worktree list` prints, so a script it runs can copy files git ignores from there, such as `.claude/settings.local.json`, or run `direnv allow`.
 
+### `worktreeFolder`
+
+`worktreeFolder` is the folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>/<repository>/<branch>`, written with `~` for your home folder. Empty uses `~/.local/share/issues/worktrees`. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's:
+
+```json
+{ "worktreeFolder": "~/worktrees" }
+```
+
+A branch that already has a worktree keeps using it wherever it is, so changing `worktreeFolder` moves no existing worktree. `issues setting worktreeFolder` prints the folder that applies.
+
 ### `worktreeCommand`
 
 `worktreeCommand` is an interactive command that each new issue space runs in its tab, such as an agent given the issue. The panel's Start and Continue run it in the space they open; `issues worktree` only creates or finds the worktree and opens no space. `<issueId>` stands for the issue's ID; quote it, as in `"<issueId>"`, since an ID such as `#41` would otherwise start a shell comment. The command runs through your login shell, so it finds the tools on your profile's `PATH`, and the tab carries on as a shell once it exits. Without it, the space opens a shell. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's. For example, a Claude session working each issue:
