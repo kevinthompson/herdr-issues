@@ -6,7 +6,7 @@ argument-hint: <issue ID or Linear URL>
 
 Work the issue named in `$ARGUMENTS` or the conversation until it is done, or until it needs a decision only the person can make.
 
-**The `issues` CLI.** When `command -v issues` fails, tell the person to run `./setup` from the herdr-issues repository, and stop.
+**The `issues` CLI.** When `command -v issues` fails, tell the person to install or enable the `issues@kevinthompson` plugin, or to run `./setup` from the herdr-issues repository, and stop.
 
 **Work in this session.** Always work the issue here, wherever the session started; never open a worktree for it.
 
