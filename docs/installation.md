@@ -97,7 +97,7 @@ The uninstall script removes:
 It asks before each of these, and keeps them unless you answer yes:
 
 - removing the Issues panel from your layouts that show it; Herdr's shipped layouts are never changed;
-- deleting `~/.config/issues/issues.json`, each repository's tracker and merge settings, and an earlier version's `~/.config/herdr-app/issues.json` not yet moved there, along with `~/.config/herdr-app/linear.json`, which holds your Linear API key;
+- deleting `~/.config/issues/issues.json`, each repository's tracker and merge settings, and `~/.config/issues/linear.json`, which holds your Linear API key, and an earlier version's `issues.json` and `linear.json` in `~/.config/herdr-app` not yet moved there;
 - deleting a Linear API key an earlier version left in the macOS Keychain;
 - deleting the cached lists and avatars in `~/.config/herdr-app/data/issues/`.
 
