@@ -14,6 +14,22 @@ For saved Linear views, a GitHub repository other than origin's, and the other `
 
 It asks which tracker to use, checks the credentials it needs, and saves the choice in `~/.config/issues/issues.json`, where the panel saves its choice too, keyed by the repository's main checkout so its worktrees share it. You can also name the tracker directly: `/issues:config linear <team key>` or `/issues:config github [owner/name]`.
 
+## The `issues config` command
+
+The skill saves every setting through `issues config`, which you can run yourself in any of the repository's checkouts. It validates each value as the panel does, keeps every other repository's settings, and refuses, changing nothing, a value `issues.json` doesn't take. `issues config --help` describes each command.
+
+```sh
+issues config show [--json]                 # each setting, and whether it's the repository's own, the top level's or the default
+issues config tracker linear <team>         # or: github [<owner/name>], or: beads
+issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup or worktreeFolder
+issues config clear <key> [--all]
+issues config views [--json]                # a Linear repository's saved views
+issues config view add <name> <url>
+issues config view remove <name>
+```
+
+`set` and `clear` change the repository's entry, which needs a tracker first; `--all` changes the top level instead, for every repository without its own value. `worktreeSetup` is set per repository only.
+
 ## Credentials
 
 Each tracker needs:
@@ -76,10 +92,11 @@ A Linear repository's entry can list saved Linear views, which the panel offers 
 
 To find a view's URL, open the view in Linear, from **Views** in the sidebar or the team's views, and copy its link from the browser's address bar. The name doesn't have to match the view's name in Linear.
 
-There are two ways to add one:
+There are three ways to add one:
 
-- **By hand**: add the name and URL to the entry's `views` in `~/.config/issues/issues.json`.
+- **With the command**: run `issues config view add <name> <url>` in the repository. `issues config view remove <name>` removes a view, and `issues config views` lists them.
 - **With Claude**: in a Claude Code session in the repository, run `/issues:config view <name> <url>`, or `/issues:config view <url>` to have Claude read the view's name from Linear, or ask in plain words, such as "add this Linear view to the issues panel: <url>". `/issues:config view clear <name>` removes a view, and `/issues:config views` lists them.
+- **By hand**: add the name and URL to the entry's `views` in `~/.config/issues/issues.json`.
 
 The panel watches `issues.json`, so it shows the change without a restart. Only Linear entries have views.
 
@@ -102,7 +119,7 @@ Each can also go at the top level of `issues.json`, for every repository; a repo
 
 The retired `merge` and `complete` settings still work where these aren't set: `merge: "auto"` means `approval: "auto"` and `onApproval: "merge"`; `"review"` means `"ask"` and `"merge"`; `"pull-request"` means `onApproval: "pull-request"`, with `approval` at its default. `complete: "pull-request-passing"` means `waitForChecks: true`, and its other values `false`. Saving any of the new settings from the panel or `/issues:config` removes `merge` and `complete` there.
 
-The panel's setup view asks for these when it sets up a repository's tracker, proposing the current values or the defaults, and its settings view asks about `waitForChecks` only for a pull request and `pushAfterMerge` only for a merge. To show, change or clear them later, run `/issues:config` in Claude. `issues setting approval`, `issues setting onApproval`, `issues setting waitForChecks` and `issues setting pushAfterMerge` print a repository's settings, with their defaults applied.
+The panel's setup view asks for these when it sets up a repository's tracker, proposing the current values or the defaults, and its settings view asks about `waitForChecks` only for a pull request and `pushAfterMerge` only for a merge. To show, change or clear them later, run `/issues:config` in Claude, or [`issues config`](#the-issues-config-command) yourself. `issues setting approval`, `issues setting onApproval`, `issues setting waitForChecks` and `issues setting pushAfterMerge` print a repository's settings, with their defaults applied.
 
 ### `worktreeSetup`
 

@@ -130,6 +130,9 @@ function cachedLookup(keep = () => true) {
     return answers.get(key);
   };
 }
+function forgetLookups() {
+  for (const answers of caches) answers.clear();
+}
 var caches;
 var init_lookups = __esm({
   "mod/lookups.js"() {
@@ -439,8 +442,8 @@ function pullRequestsOf(attachments) {
     )
   }));
 }
-function repoConfig(root, { team, views = {} }) {
-  return { teamKey: team, path: root, views: Object.entries(views).map(([name, url]) => ({ name, id: viewId(url) })) };
+function repoConfig(root, { team, views: views2 = {} }) {
+  return { teamKey: team, path: root, views: Object.entries(views2).map(([name, url]) => ({ name, id: viewId(url) })) };
 }
 async function security(args) {
   const result = await exec("security", args).catch(noResult);
@@ -497,12 +500,12 @@ async function linearClient() {
   const { apiKey, store } = storedKey;
   return (query, variables = {}) => request(apiKey, query, variables, store);
 }
-function scopesFor({ views }, { name: teamName, projects }) {
+function scopesFor({ views: views2 }, { name: teamName, projects }) {
   const mine = { id: "mine", label: "My issues", icon: "mods/issues/icons/user.svg" };
   const teamScopes = [
     { id: "triage", label: "Triage" },
     { id: "team", label: "Issues" },
-    ...views.map((view) => ({ id: `view:${view.id}`, label: view.name }))
+    ...views2.map((view2) => ({ id: `view:${view2.id}`, label: view2.name }))
   ].map((scope) => ({ ...scope, team: teamName, group: teamName }));
   const byStatusAndPriority = [...projects].sort(
     (a, b) => statusRank(a) - statusRank(b) || priorityRank(asRankable(a)) - priorityRank(asRankable(b))
@@ -735,7 +738,7 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
     for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
-  const tracker2 = {
+  const tracker3 = {
     kind: "linear",
     name: "Linear",
     team: repo.teamKey,
@@ -782,7 +785,7 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
       await linear(UPDATE, { id: issue.linearId, input });
     }
   };
-  return tracker2;
+  return tracker3;
 }
 var noResult, STATUS_LABELS2, API_URL, PAGE_SIZE, MAX_PAGES, RECENTLY_FINISHED, COMMENTS, VIEW_FILTER_TTL_MS, TEAM_TTL_MS, ISSUE_FIELDS, PAGE, MERGED_STATE, TRIAGE_STATE, openState, FINISHED_STATES, CANCELED_STATE, MY_ISSUES, TEAM_ISSUES, VIEW_FILTER, teamOrSubTeam, FILTERED_ISSUES_IN_STATE, TEAM_PROJECTS, ISSUE, TEAM_STATES, ASSIGNEE_AND_VIEWER, VIEWER, UPDATE, TEAM_LABELS, ADD_LABEL, REMOVE_LABEL, labelName, STATUS_TYPES, isReviewState, isMergedState, isFinished, viewId, linearKeyPath, unmovedKeyPath, KEYCHAIN_ITEM, FIELD, PRINT_KEY_VARIABLE, ASK_FOR_KEY_VARIABLE, cachedApiKey, readApiKey, PROJECT_STATUS_ORDER, asRankable, statusRank, cachedOriginRepoName, viewFilters, teams;
 var init_linear = __esm({
@@ -1169,8 +1172,8 @@ function toIssue3(record, blockedBy, { detailed = false } = {}) {
   };
 }
 async function hasReviewStatus(bd) {
-  const config = await bd(["config", "get", "status.custom"]).catch(noResult3);
-  const value = typeof config?.value === "string" ? config.value : "";
+  const config2 = await bd(["config", "get", "status.custom"]).catch(noResult3);
+  const value = typeof config2?.value === "string" ? config2.value : "";
   return value.split(",").some((entry) => entry.split(":")[0].trim() === REVIEW_STATUS);
 }
 async function checkBeads(root) {
@@ -1330,6 +1333,10 @@ async function readSettingsText() {
   await run2("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
   return readTextOrNull(settingsPath());
 }
+async function writeSettingsText(text2, previous) {
+  await run2("mkdir", ["-p", configFolder()]);
+  await writeTextFile(settingsPath(), text2, previous);
+}
 function checkApproval({ approval, onApproval, waitForChecks, pushAfterMerge, merge: merge2, complete } = (
   /** @type {Record<string, any>} */
   {}
@@ -1391,11 +1398,148 @@ async function resolveApprovalSettings(main3, setting2, topLevel = null) {
     pushAfterMerge: entry.pushAfterMerge ?? top.pushAfterMerge ?? DEFAULT_PUSH_AFTER_MERGE
   };
 }
+async function approvalSources(project) {
+  const setting2 = await trackerSetting(project), settings = await topLevelSettings();
+  const main3 = await mainCheckout(project.root, project.on);
+  return {
+    entry: ownApproval(setting2),
+    topLevel: ownApproval(settings),
+    defaultOnApproval: await defaultOnApproval(main3)
+  };
+}
 async function worktreeFolder(project) {
   const setting2 = await trackerSetting(project), settings = await topLevelSettings();
   return expandHome(setting2?.worktreeFolder?.trim() || settings.worktreeFolder?.trim() || DEFAULT_WORKTREE_FOLDER);
 }
-var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, DEFAULT_WORKTREE_FOLDER, expandHome, cachedSettings, readTextOrNull, readSettings, checkTopLevel, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS;
+async function changeEntry(main3, change) {
+  const previous = await readSettingsText();
+  const settings = previous === null ? {} : parseSettings(previous);
+  const entries = Object.entries(settings.repos ?? {}), key = abbreviateHome(main3);
+  const existing = entries.findIndex(([path]) => expandHome(path) === main3);
+  const changed = change(existing === -1 ? null : entries[existing][1]);
+  const others = entries.filter(([path]) => expandHome(path) !== main3);
+  others.splice(existing === -1 ? others.length : existing, 0, [key, changed]);
+  const text2 = `${JSON.stringify({ ...settings, repos: Object.fromEntries(others) }, null, 2)}
+`;
+  await writeSettingsText(text2, previous);
+  forgetLookups();
+}
+async function saveTrackerChoice(main3, { tracker: tracker3, team = null, repo = null }) {
+  if (!TRACKERS.includes(tracker3)) throw badSetting(`tracker must be one of ${TRACKERS.join(", ")}`);
+  if (tracker3 === "linear" && !team) throw badSetting("Linear needs a team's key");
+  const chosen = { tracker: tracker3, ...tracker3 === "linear" && { team }, ...tracker3 === "github" && repo && { repo } };
+  await changeEntry(main3, (entry) => {
+    const kept = Object.fromEntries(Object.entries(entry ?? {}).filter(([name]) => !TRACKER_KEYS.includes(name)));
+    return { ...chosen, ...kept };
+  });
+}
+function withValues(entry, values) {
+  const changed = (
+    /** @type {Record<string, unknown>} */
+    { ...entry, ...values }
+  );
+  for (const [key, value] of Object.entries(values)) if (value == null) delete changed[key];
+  return changed;
+}
+async function saveApprovalSettings(main3, { approval = null, onApproval = null, waitForChecks = null, pushAfterMerge = null }) {
+  const values = { approval, onApproval, waitForChecks, pushAfterMerge };
+  checkApproval(values, "This repository");
+  await changeEntry(main3, (entry) => {
+    if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
+    return withValues(entry, { ...values, merge: null, complete: null });
+  });
+}
+function checkRepositoryChanges(changes) {
+  for (const [key, value] of Object.entries(changes)) {
+    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setting`);
+    if (value != null && typeof value !== "string") throw badSetting(`${key} must be text`);
+  }
+}
+async function saveRepositorySettings(main3, changes) {
+  checkRepositoryChanges(changes);
+  const cleaned = Object.fromEntries(
+    Object.entries(changes).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.trim() || null : value ?? null
+    ])
+  );
+  await changeEntry(main3, (entry) => {
+    if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
+    const changed = (
+      /** @type {Record<string, unknown>} */
+      { ...entry, ...cleaned }
+    );
+    for (const [key, value] of Object.entries(cleaned)) if (value == null) delete changed[key];
+    return changed;
+  });
+}
+function linearViews(entry) {
+  if (!entry) throw badSetting("This repository has no entry in issues.json, so choose its tracker first");
+  if (entry.tracker !== "linear")
+    throw badSetting(`Saved views are Linear's, and this repository's issues are in ${entry.tracker}`);
+  return entry.views ?? {};
+}
+async function saveView(main3, name, url) {
+  const viewName = name.trim();
+  if (!viewName) throw badSetting("A view needs a name");
+  if (!LINEAR_VIEW_URL.test(url))
+    throw badSetting(
+      "A view's URL is a https://linear.app/<workspace>/view/<view> link: open the view in Linear and copy its link from the address bar"
+    );
+  await changeEntry(main3, (entry) => {
+    const others = Object.entries(linearViews(entry)).filter(([key, value]) => key !== viewName && value !== url);
+    return { ...entry, views: Object.fromEntries([...others, [viewName, url]]) };
+  });
+}
+async function removeView(main3, name) {
+  await changeEntry(main3, (entry) => {
+    const views2 = linearViews(entry);
+    if (!Object.hasOwn(views2, name)) {
+      const names = Object.keys(views2);
+      throw badSetting(
+        `This repository has no view named ${name}; ${names.length ? `its views are ${names.join(", ")}` : "it has none"}`
+      );
+    }
+    const kept = Object.fromEntries(Object.entries(views2).filter(([key]) => key !== name));
+    return withValues(
+      /** @type {Setting} */
+      entry,
+      { views: Object.keys(kept).length ? kept : null }
+    );
+  });
+}
+async function saveTopLevelSettings(changes) {
+  const unknown = Object.keys(changes).find((key) => !TOP_LEVEL_KEYS.includes(key));
+  if (unknown) throw badSetting(`${unknown} isn't a setting for every repository`);
+  const cleaned = Object.entries(changes).map(([key, value]) => [
+    key,
+    typeof value === "string" ? value.trim() || null : value ?? null
+  ]);
+  if (Object.keys(changes).some((key) => APPROVAL_KEYS.includes(key)))
+    cleaned.push(...RETIRED_APPROVAL_KEYS.map((key) => (
+      /** @type {[string, null]} */
+      [key, null]
+    )));
+  const previous = await readSettingsText();
+  const { repos, ...rest } = previous === null ? {} : parseSettings(previous);
+  const settings = (
+    /** @type {Record<string, unknown>} */
+    rest
+  );
+  for (const [key, value] of cleaned) {
+    if (value == null) delete settings[key];
+    else settings[key] = value;
+  }
+  checkTopLevel(
+    /** @type {Settings} */
+    settings
+  );
+  const text2 = `${JSON.stringify({ ...settings, ...repos !== void 0 && { repos } }, null, 2)}
+`;
+  await writeSettingsText(text2, previous);
+  forgetLookups();
+}
+var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, DEFAULT_WORKTREE_FOLDER, expandHome, abbreviateHome, cachedSettings, readTextOrNull, readSettings, checkTopLevel, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS, TRACKER_KEYS, REPOSITORY_KEYS, LINEAR_VIEW_URL, TOP_LEVEL_KEYS;
 var init_setting = __esm({
   "mod/trackers/setting.js"() {
     "use strict";
@@ -1417,6 +1561,7 @@ var init_setting = __esm({
     RETIRED_COMPLETES = ["merged", "pull-request-open", "pull-request-passing"];
     DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
     expandHome = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
+    abbreviateHome = (path) => path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
     cachedSettings = cachedLookup();
     readTextOrNull = (path) => readTextFile(path).catch(
       /** @returns {string} */
@@ -1447,6 +1592,10 @@ var init_setting = __esm({
     RETIRED_APPROVAL_KEYS = ["merge", "complete"];
     APPROVAL_QUESTION_KEYS = [...APPROVAL_KEYS, "pushAfterMerge"];
     SETUP_KEYS = ["tracker", "team", "repo", ...APPROVAL_QUESTION_KEYS, ...RETIRED_APPROVAL_KEYS];
+    TRACKER_KEYS = ["tracker", "team", "repo"];
+    REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder"];
+    LINEAR_VIEW_URL = /^https:\/\/linear\.app\/[^/]+\/view\/[^/?#]+/;
+    TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder"];
   }
 });
 
@@ -1523,8 +1672,8 @@ var init_file_key = __esm({
 });
 
 // mod/shared-context.js
-function describe(tracker2, scopeId) {
-  const { scope, project, milestone } = findScope(tracker2.scopes, scopeId) ?? { scope: tracker2.scopes[0] };
+function describe(tracker3, scopeId) {
+  const { scope, project, milestone } = findScope(tracker3.scopes, scopeId) ?? { scope: tracker3.scopes[0] };
   const prefix = scope.id.match(/^(view|epic):/)?.[1];
   const kind = milestone ? "milestone" : project ? "project" : prefix ?? scope.id;
   return {
@@ -1542,15 +1691,15 @@ async function readJson(path) {
     return null;
   }
 }
-async function publishScope(repo, tracker2, scopeId, source) {
-  if (!tracker2?.scopes) return false;
+async function publishScope(repo, tracker3, scopeId, source) {
+  if (!tracker3?.scopes) return false;
   const text2 = JSON.stringify(
     {
       ...naming(source),
       repo,
-      tracker: tracker2.kind,
-      team: tracker2.team ?? null,
-      scope: describe(tracker2, scopeId)
+      tracker: tracker3.kind,
+      team: tracker3.team ?? null,
+      scope: describe(tracker3, scopeId)
     },
     null,
     2
@@ -1665,7 +1814,7 @@ async function checkMerge(issue, project) {
     throw uncleanMerge(branch2, main3, trialMerge.out.split("\n").slice(1).filter(Boolean), trialMerge.err);
   return main3;
 }
-async function mergeIssue(issue, tracker2, project, announceChange2 = touchChangedStamp) {
+async function mergeIssue(issue, tracker3, project, announceChange2 = touchChangedStamp) {
   const { branch: branch2 } = issue, { on } = project;
   const main3 = await checkMerge(issue, project);
   if (main3.switchFrom) {
@@ -1682,9 +1831,9 @@ async function mergeIssue(issue, tracker2, project, announceChange2 = touchChang
   }
   const needsVerifying = !(await git2(main3.path, ["diff", "--quiet", branch2, "HEAD"], on)).ok;
   if (needsVerifying) return { mainBranch: main3.branch, pushed: false, needsVerifying };
-  return { ...await markDoneAndPush(issue, tracker2, project, main3, announceChange2), needsVerifying };
+  return { ...await markDoneAndPush(issue, tracker3, project, main3, announceChange2), needsVerifying };
 }
-async function finishVerifiedMerge(issue, tracker2, project, announceChange2 = touchChangedStamp) {
+async function finishVerifiedMerge(issue, tracker3, project, announceChange2 = touchChangedStamp) {
   const { branch: branch2 } = issue, { on } = project;
   if (!branch2) throw new MergeRefusal(`${issue.id} has no branch.`);
   const [main3] = await checkouts(project.root, on);
@@ -1694,10 +1843,10 @@ async function finishVerifiedMerge(issue, tracker2, project, announceChange2 = t
   }
   if (!(await git2(main3.path, ["merge-base", "--is-ancestor", `refs/heads/${branch2}`, main3.branch], on)).ok)
     throw new MergeRefusal(`${branch2} isn't merged into ${main3.branch} yet: merge it first.`);
-  return markDoneAndPush(issue, tracker2, project, main3, announceChange2);
+  return markDoneAndPush(issue, tracker3, project, main3, announceChange2);
 }
-async function markDoneAndPush(issue, tracker2, project, main3, announceChange2) {
-  const marking = await tracker2.update(issue, { status: "done" }).then(
+async function markDoneAndPush(issue, tracker3, project, main3, announceChange2) {
+  const marking = await tracker3.update(issue, { status: "done" }).then(
     /** @returns {Error | null} */
     () => null,
     (error) => error
@@ -1874,6 +2023,161 @@ var init_worktree2 = __esm({
   }
 });
 
+// cli/config.js
+async function refusingSaves(save) {
+  try {
+    return await save();
+  } catch (error) {
+    throw error instanceof SetupProblem ? new ConfigRefusal(error.message) : error;
+  }
+}
+function scopeOptions(command, args) {
+  const all = args.includes("--all");
+  const rest = args.filter((arg) => arg !== "--all");
+  const unknown = rest.find((arg) => arg.startsWith("--"));
+  if (unknown) throw new ConfigUsageError(`config ${command}: unexpected ${unknown}`);
+  return { all, rest };
+}
+function checkKey(command, key, all) {
+  if (!CHANGEABLE_KEYS.includes(key))
+    throw new ConfigUsageError(`config ${command} needs one of ${CHANGEABLE_KEYS.join(", ")}`);
+  if (all && ENTRY_ONLY_KEYS.includes(key))
+    throw new ConfigUsageError(`config ${command}: ${key} is set for one repository, so it takes no --all`);
+}
+async function saveSetting(project, key, value, all) {
+  const main3 = await mainCheckout(project.root, project.on);
+  if (APPROVAL_QUESTION_KEYS.includes(key)) {
+    if (all) return saveTopLevelSettings({ ...ownApproval(await topLevelSettings()), [key]: value });
+    return saveApprovalSettings(main3, { ...ownApproval(await trackerSetting(project)), [key]: value });
+  }
+  if (all) return saveTopLevelSettings({ [key]: value });
+  return saveRepositorySettings(main3, { [key]: value });
+}
+async function set(project, args) {
+  const { all, rest } = scopeOptions("set", args);
+  const [key, value, ...extra] = rest;
+  if (value === void 0 || extra.length) throw new ConfigUsageError("config set needs a key and a value");
+  checkKey("set", key, all);
+  await refusingSaves(() => saveSetting(project, key, parsedValue(key, value), all));
+  return `Set ${key} to ${value} for ${placeName(all)}`;
+}
+async function clear(project, args) {
+  const { all, rest } = scopeOptions("clear", args);
+  const [key, ...extra] = rest;
+  if (!key || extra.length) throw new ConfigUsageError("config clear needs a key");
+  checkKey("clear", key, all);
+  await refusingSaves(() => saveSetting(project, key, null, all));
+  return `Cleared ${key} for ${placeName(all)}`;
+}
+async function tracker(project, [kind, ...args]) {
+  const choice = TRACKER_ARGUMENTS[kind]?.(args);
+  if (!choice) throw new ConfigUsageError("config tracker needs linear <team>, github [<owner/name>] or beads");
+  const main3 = await mainCheckout(project.root, project.on);
+  await refusingSaves(() => saveTrackerChoice(main3, { tracker: kind, ...choice }));
+  const detail = choice.team ?? choice.repo;
+  return `Set this repository's tracker to ${kind}${detail ? ` ${detail}` : ""}`;
+}
+async function views(project, args) {
+  if (args.some((arg) => arg !== "--json")) throw new ConfigUsageError("config views takes only --json");
+  const saved = await refusingSaves(async () => linearViews(await trackerSetting(project)));
+  if (args.includes("--json")) return JSON.stringify(saved);
+  return Object.entries(saved).map(([name, url]) => `${name}	${url}`).join("\n");
+}
+async function view(project, [action, ...args]) {
+  const main3 = await mainCheckout(project.root, project.on);
+  if (action === "add" && args.length === 2) {
+    const [name, url] = args;
+    await refusingSaves(() => saveView(main3, name, url));
+    return `Saved the view ${name.trim()}`;
+  }
+  if (action === "remove" && args.length === 1) {
+    await refusingSaves(() => removeView(main3, args[0]));
+    return `Removed the view ${args[0]}`;
+  }
+  throw new ConfigUsageError("config view needs add <name> <url> or remove <name>");
+}
+async function shownSettings(project) {
+  const [entry, topLevel, approvals] = await Promise.all([
+    trackerSetting(project),
+    topLevelSettings(),
+    approvalSources(project)
+  ]);
+  const defaults = {
+    approval: "ask",
+    onApproval: approvals.defaultOnApproval,
+    waitForChecks: false,
+    pushAfterMerge: false
+  };
+  const textOrNull = (value) => value?.trim() || null;
+  return {
+    tracker: sourced(entry?.tracker, null, null),
+    team: sourced(entry?.team, null, null),
+    repo: sourced(entry?.repo, null, null),
+    ...Object.fromEntries(
+      APPROVAL_QUESTION_KEYS.map((key) => [key, sourced(approvals.entry[key], approvals.topLevel[key], defaults[key])])
+    ),
+    worktreeSetup: sourced(textOrNull(entry?.worktreeSetup), null, null),
+    worktreeFolder: sourced(
+      textOrNull(entry?.worktreeFolder),
+      textOrNull(topLevel.worktreeFolder),
+      DEFAULT_WORKTREE_FOLDER
+    ),
+    views: sourced(entry?.views, null, null)
+  };
+}
+function settingsText(repository, settings) {
+  const { views: shownViews, ...rest } = settings;
+  const lines = Object.entries(rest).filter(([key, { value }]) => value != null || !["team", "repo"].includes(key)).map(([key, { value, source }]) => `${key}: ${value ?? "none"} (${source})`);
+  const viewLines = Object.entries(shownViews.value ?? {}).map(([name, url]) => `  ${name}: ${url}`);
+  if (settings.tracker.value === "linear") lines.push(viewLines.length ? "views:" : "views: none", ...viewLines);
+  return [`repository: ${repository}`, ...lines].join("\n");
+}
+async function show(project, args) {
+  if (args.some((arg) => arg !== "--json")) throw new ConfigUsageError("config show takes only --json");
+  const repository = abbreviateHome(await mainCheckout(project.root, project.on));
+  const settings = await refusingSaves(() => shownSettings(project));
+  return args.includes("--json") ? JSON.stringify({ repository, settings }) : settingsText(repository, settings);
+}
+function config(project, args) {
+  const [subcommand, ...rest] = !args.length || args[0].startsWith("-") ? ["show", ...args] : args;
+  const run4 = SUBCOMMANDS[subcommand];
+  if (!run4)
+    throw new ConfigUsageError(`config has no command ${subcommand}; it has ${Object.keys(SUBCOMMANDS).join(", ")}`);
+  return run4(project, rest);
+}
+var ConfigRefusal, ConfigUsageError, BOOLEAN_KEYS, ENTRY_ONLY_KEYS, CHANGEABLE_KEYS, parsedValue, placeName, TRACKER_ARGUMENTS, sourced, SUBCOMMANDS;
+var init_config = __esm({
+  "cli/config.js"() {
+    init_location();
+    init_problems();
+    init_setting();
+    ConfigRefusal = class extends Error {
+    };
+    ConfigUsageError = class extends Error {
+    };
+    BOOLEAN_KEYS = ["waitForChecks", "pushAfterMerge"];
+    ENTRY_ONLY_KEYS = ["worktreeSetup"];
+    CHANGEABLE_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeSetup", "worktreeFolder"];
+    parsedValue = (key, value) => {
+      if (BOOLEAN_KEYS.includes(key) && ["true", "false"].includes(value)) return value === "true";
+      if (key === "worktreeFolder") return abbreviateHome(expandHome(value));
+      return value;
+    };
+    placeName = (all) => all ? "every repository" : "this repository";
+    TRACKER_ARGUMENTS = {
+      linear: ([team, ...extra]) => team && !extra.length ? { team } : null,
+      github: ([repo, ...extra]) => !extra.length ? { repo: repo ?? null } : null,
+      beads: (extra) => !extra.length ? {} : null
+    };
+    sourced = (entryValue, topLevelValue, defaultValue) => {
+      if (entryValue != null) return { value: entryValue, source: "entry" };
+      if (topLevelValue != null) return { value: topLevelValue, source: "top level" };
+      return { value: defaultValue, source: "default" };
+    };
+    SUBCOMMANDS = { show, tracker, set, clear, views, view };
+  }
+});
+
 // mod/pull-request-checks.js
 async function pullRequestChecks(branch2, { cwd, on = null }) {
   const result = await exec("gh", ["pr", "checks", branch2, "--json", "name,bucket"], { cwd, on }).catch(
@@ -1915,10 +2219,10 @@ async function localMainBranch2(cwd) {
   return null;
 }
 async function pullRequestOf(branch2, cwd) {
-  const view = await run3("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
-  if (!view.ok) return null;
+  const view2 = await run3("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
+  if (!view2.ok) return null;
   try {
-    return JSON.parse(view.out);
+    return JSON.parse(view2.out);
   } catch {
     return null;
   }
@@ -1996,31 +2300,31 @@ var init_finish = __esm({
 
 // cli/change.js
 import { createHash } from "node:crypto";
-async function changeIssue(tracker2, id, change) {
-  if (!tracker2.writable) throw new ChangeRefusal(`${tracker2.name} issues can't be changed here`);
-  const issue = await tracker2.get(id);
+async function changeIssue(tracker3, id, change) {
+  if (!tracker3.writable) throw new ChangeRefusal(`${tracker3.name} issues can't be changed here`);
+  const issue = await tracker3.get(id);
   if (!issue) throw new ChangeRefusal(`${id}: not found`);
   if (await change(issue) !== UNCHANGED) await touchChangedStamp();
   return issue;
 }
-async function setIssueStatus(tracker2, id, status2) {
-  if (tracker2.statuses && !tracker2.statuses.includes(status2)) {
+async function setIssueStatus(tracker3, id, status2) {
+  if (tracker3.statuses && !tracker3.statuses.includes(status2)) {
     throw new ChangeRefusal(
-      `${tracker2.name} issues can't be set to ${status2}; they can be set to ${tracker2.statuses.join(", ")}`
+      `${tracker3.name} issues can't be set to ${status2}; they can be set to ${tracker3.statuses.join(", ")}`
     );
   }
-  return changeIssue(tracker2, id, (issue) => tracker2.update(issue, { status: status2 }));
+  return changeIssue(tracker3, id, (issue) => tracker3.update(issue, { status: status2 }));
 }
-function editIssueBody(tracker2, id, { body, readBodyHash }) {
-  return changeIssue(tracker2, id, async (issue) => {
+function editIssueBody(tracker3, id, { body, readBodyHash }) {
+  return changeIssue(tracker3, id, async (issue) => {
     if (bodyHash(issue.body) !== readBodyHash)
       throw new ChangeRefusal(`${issue.id}: the body changed since it was read; read it again with issues show --json`);
-    await tracker2.update(issue, { body });
+    await tracker3.update(issue, { body });
   });
 }
-async function checkIssueItems(tracker2, id, { keepUnchecked = [] } = {}) {
+async function checkIssueItems(tracker3, id, { keepUnchecked = [] } = {}) {
   const items = { checked: [], left: [] };
-  const issue = await changeIssue(tracker2, id, async (issue2) => {
+  const issue = await changeIssue(tracker3, id, async (issue2) => {
     const body = issue2.body ?? "";
     const uncheckedCount = body.match(UNCHECKED_ITEM)?.length ?? 0;
     const missing = keepUnchecked.find((number2) => number2 > uncheckedCount);
@@ -2033,7 +2337,7 @@ async function checkIssueItems(tracker2, id, { keepUnchecked = [] } = {}) {
       return keep ? item : `${marker}[x]${text2}`;
     });
     if (!items.checked.length) return UNCHANGED;
-    await tracker2.update(issue2, { body: checkedBody });
+    await tracker3.update(issue2, { body: checkedBody });
   });
   return { issue, ...items };
 }
@@ -2046,10 +2350,10 @@ var init_change = __esm({
     MissingItemRefusal = class extends ChangeRefusal {
     };
     UNCHANGED = /* @__PURE__ */ Symbol("unchanged");
-    startIssue = (tracker2, id) => changeIssue(tracker2, id, (issue) => tracker2.start(issue));
+    startIssue = (tracker3, id) => changeIssue(tracker3, id, (issue) => tracker3.start(issue));
     bodyHash = (body) => createHash("sha256").update(body ?? "").digest("hex");
     UNCHECKED_ITEM = /^([ \t]*[-*+][ \t]+)\[ \]([ \t].*|)$/gm;
-    changeIssueLabels = (tracker2, id, { addLabels, removeLabels }) => changeIssue(tracker2, id, (issue) => tracker2.update(issue, { addLabels, removeLabels }));
+    changeIssueLabels = (tracker3, id, { addLabels, removeLabels }) => changeIssue(tracker3, id, (issue) => tracker3.update(issue, { addLabels, removeLabels }));
   }
 });
 
@@ -2066,13 +2370,13 @@ async function currentProject() {
   return { root, on: null };
 }
 async function currentTracker() {
-  const tracker2 = await trackerFor(await currentProject());
-  if (!tracker2) throw new Error("this repository has no tracker; run /issues:config in Claude to choose one");
-  return tracker2;
+  const tracker3 = await trackerFor(await currentProject());
+  if (!tracker3) throw new Error("this repository has no tracker; run /issues:config in Claude to choose one");
+  return tracker3;
 }
-async function tracker(args) {
-  const tracker2 = await currentTracker();
-  const { kind, name, team = null, repo = null } = tracker2;
+async function tracker2(args) {
+  const tracker3 = await currentTracker();
+  const { kind, name, team = null, repo = null } = tracker3;
   if (args.includes("--json")) console.log(JSON.stringify({ kind, name, team, repo }));
   else console.log([kind, name, team, repo].filter(Boolean).join("	"));
 }
@@ -2102,7 +2406,7 @@ function issueText(issue) {
 
 ${issue.body}` : text2;
 }
-async function show(args) {
+async function show2(args) {
   const [id, ...rest] = args.filter((arg) => arg !== "--json");
   if (!id || rest.length || id.startsWith("-")) throw new UsageError("show needs one issue ID");
   const issue = await foundIssue(id);
@@ -2134,6 +2438,16 @@ async function setting([key]) {
     );
   const value = (await settings(await currentProject()))[key];
   if (value !== "") console.log(value);
+}
+async function configCommand(args) {
+  try {
+    const output = await config(await currentProject(), args);
+    if (output) console.log(output);
+  } catch (error) {
+    if (error instanceof ConfigRefusal) throw new Refusal(error.message);
+    if (error instanceof ConfigUsageError) throw new UsageError(error.message);
+    throw error;
+  }
 }
 function finishOptions(args) {
   const options = { id: null, canceled: false, checksRecorded: false, discarded: false };
@@ -2193,10 +2507,10 @@ function similarIssues(issues, searchWords) {
   return issues.map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length })).filter(({ shared }) => shared > 0).sort((a, b) => b.shared - a.shared).slice(0, MAX_SIMILAR_ISSUES).map(({ issue: { id, title, status: status2 } }) => ({ id, title, status: status2 }));
 }
 async function context(searchWords) {
-  const tracker2 = await currentTracker();
-  await AUTH_CHECKS[tracker2.kind]();
-  const [labels, issues] = await Promise.all([tracker2.labels?.() ?? null, tracker2.list()]);
-  const { kind, name, team = null, repo = null } = tracker2;
+  const tracker3 = await currentTracker();
+  await AUTH_CHECKS[tracker3.kind]();
+  const [labels, issues] = await Promise.all([tracker3.labels?.() ?? null, tracker3.list()]);
+  const { kind, name, team = null, repo = null } = tracker3;
   console.log(
     JSON.stringify({ tracker: { kind, name, team, repo }, labels, similarIssues: similarIssues(issues, searchWords) })
   );
@@ -2206,18 +2520,18 @@ async function scopes(args) {
   if (args.includes("--json")) console.log(JSON.stringify(scopes2));
   else for (const { id, label: label2, group } of scopeRows(scopes2)) console.log([id, label2, group].filter(Boolean).join("	"));
 }
-function listedScopeId(tracker2, scopeId) {
-  const rows = scopeRows(trackerScopes(tracker2));
+function listedScopeId(tracker3, scopeId) {
+  const rows = scopeRows(trackerScopes(tracker3));
   if (scopeId && !rows.some((scope) => scope.id === scopeId)) {
     throw new Refusal(`${scopeId}: no such scope; the scopes are ${rows.map((scope) => scope.id).join(", ")}`);
   }
-  return tracker2.scopes ? scopeId : void 0;
+  return tracker3.scopes ? scopeId : void 0;
 }
 async function list(args) {
   const [scopeId, ...extra] = args.filter((arg) => !arg.startsWith("--"));
   if (extra.length) throw new UsageError("list takes at most one scope");
-  const tracker2 = await currentTracker();
-  const issues = await tracker2.list(listedScopeId(tracker2, scopeId), OPEN_GROUPS_TO_LOAD);
+  const tracker3 = await currentTracker();
+  const issues = await tracker3.list(listedScopeId(tracker3, scopeId), OPEN_GROUPS_TO_LOAD);
   if (args.includes("--json")) console.log(JSON.stringify(issues));
   else for (const { id, status: status2, title } of issues) console.log([id, status2, title].join("	"));
 }
@@ -2235,11 +2549,11 @@ async function publishScopeCommand(args) {
   const { source, rest } = publishOptions("publish-scope", args);
   const [scopeId, ...extra] = rest;
   if (extra.length || scopeId?.startsWith("-")) throw new UsageError("publish-scope takes at most one scope");
-  const tracker2 = await currentTracker();
+  const tracker3 = await currentTracker();
   const { root, on } = await currentProject();
   const repo = await mainCheckout(root, on);
-  if (!await publishScope(repo, tracker2, listedScopeId(tracker2, scopeId), source)) {
-    console.log(`${tracker2.name} has one list, so there's no scope to publish`);
+  if (!await publishScope(repo, tracker3, listedScopeId(tracker3, scopeId), source)) {
+    console.log(`${tracker3.name} has one list, so there's no scope to publish`);
     return;
   }
   console.log(`Published ${scopeId ?? "the default scope"} for ${repo}`);
@@ -2319,13 +2633,13 @@ async function merge(args) {
       console.log(`${issue.branch} merges cleanly into ${main3.branch}`);
       return;
     }
-    const tracker2 = await currentTracker(), project = await currentProject();
+    const tracker3 = await currentTracker(), project = await currentProject();
     if (option === "--verified") {
-      const { mainBranch: mainBranch2, pushed: pushed2 } = await finishVerifiedMerge(issue, tracker2, project);
+      const { mainBranch: mainBranch2, pushed: pushed2 } = await finishVerifiedMerge(issue, tracker3, project);
       console.log(`Marked ${issue.id} done${pushed2 ? ` and pushed ${mainBranch2}` : ""}`);
       return;
     }
-    const { mainBranch, pushed, needsVerifying } = await mergeIssue(issue, tracker2, project);
+    const { mainBranch, pushed, needsVerifying } = await mergeIssue(issue, tracker3, project);
     if (needsVerifying) {
       console.log(
         `Merged ${issue.branch} into ${mainBranch}, which moved on since the branch was tested, so ${mainBranch} needs verifying: once it passes, run \`issues merge --verified ${issue.id}\` to mark ${issue.id} done` + ((await approvalSettings(project)).pushAfterMerge ? ` and push ${mainBranch}` : "")
@@ -2479,6 +2793,7 @@ var init_main = __esm({
     init_merge();
     init_shared_context();
     init_worktree2();
+    init_config();
     init_finish();
     init_change();
     USAGE = `Usage: issues <command> [options]
@@ -2490,6 +2805,28 @@ Commands:
   branch <id> [--json]     Print the branch an issue is worked on; refuse an issue an unfinished issue blocks
   setting <key>            Print one of the repository's settings, with its default applied: approval, onApproval,
                            waitForChecks, pushAfterMerge or worktreeFolder
+  config [show] [--json]   Print the repository's settings in issues.json, each with where it comes from: the
+                           repository's entry, the top level or the default
+  config tracker (linear <team> | github [<owner/name>] | beads)
+                           Make the repository's issues come from a Linear team, by its key, GitHub Issues, origin's
+                           repository unless one is named, or the main checkout's Beads database, keeping its other
+                           settings
+  config set <key> <value> [--all]
+                           Set approval (ask or auto), onApproval (merge or pull-request), waitForChecks or
+                           pushAfterMerge (true or false), worktreeSetup (a command) or worktreeFolder (a folder) in
+                           the repository's entry, which needs a tracker first; --all: at the top level, for every
+                           repository without its own, except worktreeSetup
+  config clear <key> [--all]
+                           Remove one of set's keys from the repository's entry, or the top level with --all, so the
+                           top level's value or the default applies
+  config views [--json]    Print the saved Linear views the panel offers beside the team's lists: each name and URL
+  config view add <name> <url>
+                           Save a Linear view, https://linear.app/<workspace>/view/<view>, under a name, replacing a
+                           view by that name and renaming one with that URL
+  config view remove <name>
+                           Remove a saved Linear view
+                           Each config change refuses, changing nothing, a value issues.json doesn't take, and views
+                           refuse a repository whose tracker isn't Linear
   auth <tracker>           Check the credentials a tracker needs are present: linear (an API key), github (gh logged in)
                            or beads (bd installed and a database in the main checkout); print the fix when they aren't
   auth beads --init        Make the main checkout's Beads database when it has none, as the panel's setup view does,
@@ -2582,17 +2919,18 @@ Options:
     titleWords = (text2) => new Set(
       text2.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= MIN_MATCHED_WORD_LENGTH)
     );
-    trackerScopes = (tracker2) => tracker2.scopes ?? [{ id: "default", label: tracker2.name }];
+    trackerScopes = (tracker3) => tracker3.scopes ?? [{ id: "default", label: tracker3.name }];
     scopeRows = (scopes2) => scopes2.flatMap((scope) => [
       scope,
       ...(scope.milestones ?? []).map((milestone) => ({ ...milestone, group: scope.label }))
     ]);
     OPEN_GROUPS_TO_LOAD = /* @__PURE__ */ new Set(["backlog"]);
     COMMANDS = {
-      tracker,
-      show,
+      tracker: tracker2,
+      show: show2,
       branch,
       setting,
+      config: configCommand,
       auth,
       context,
       scopes,
