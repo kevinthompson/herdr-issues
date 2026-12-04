@@ -94,10 +94,7 @@ test("install refuses without a terminal when the mod is linked to another check
   assert.equal(result.status, 1);
   assert.match(result.stdout, /linked to .*elsewhere\/mod, another checkout/);
   assert.match(result.stdout, /another copy of the herdr-issues repository/);
-  assert.match(
-    result.stdout,
-    /Repointing makes Herdr load the mod, the issues command run, and Claude Code install the plugin from/,
-  );
+  assert.match(result.stdout, /Repointing makes Herdr load the mod and the issues command run from/);
   assert.match(result.stderr, /Standard input is not a terminal/);
 });
 
@@ -113,6 +110,6 @@ test("install refuses without a terminal when the issues command, without a mod 
 
   assert.equal(result.status, 1);
   assert.match(result.stdout, /The issues command is linked to .*elsewhere\/bin\/issues, another checkout/);
-  assert.match(result.stdout, /Repointing makes the issues command run, and Claude Code install the plugin, from/);
+  assert.match(result.stdout, /Repointing makes the issues command run from/);
   assert.match(result.stderr, /Standard input is not a terminal/);
 });

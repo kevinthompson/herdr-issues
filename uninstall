@@ -4,7 +4,8 @@
 # Removes what setup installed from this checkout:
 #   - the $HERDR_APP_HOME/mods/issues and ~/.local/bin/issues links, when they point into this checkout
 #   - the mod's keys in $HERDR_APP_HOME/keys.json still bound to the mod's actions
-#   - the issues@herdr-issues plugin and the herdr-issues marketplace
+#   - the issues@kevinthompson plugin and the kevinthompson marketplace, and the issues@herdr-issues plugin and
+#     herdr-issues marketplace earlier versions installed from a checkout
 # It asks before removing the Issues panel from personal layouts, the issues.json settings (and linear.json,
 # which holds the Linear API key), a Linear API key an earlier version left in the macOS Keychain, and
 # the cached lists and avatars; the default answer is no, and without a terminal it keeps all four.
@@ -26,7 +27,7 @@ uninstall() {
   layouts_dir="$herdr_home/layouts"
   setup_json="$repo_root/scripts/setup-json.js"
   installed_checkout="$HOME/.local/share/herdr-issues"
-  local marketplace=herdr-issues plugin=issues@herdr-issues
+  local marketplaces=(kevinthompson herdr-issues)
   local removed=0 kept=()
 
   fail() {
@@ -94,18 +95,19 @@ uninstall() {
       printf 'Skipped the Claude plugin: claude is not installed\n'
       return
     fi
-    if claude_plugin list --json | node "$setup_json" plugin-installed "$plugin"; then
-      claude_plugin uninstall "$plugin"
-      removed=1
-    else
-      printf 'Skipped the %s plugin: it is not installed\n' "$plugin"
-    fi
-    if [[ -n $(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$marketplace") ]]; then
-      claude_plugin marketplace remove "$marketplace"
-      removed=1
-    else
-      printf 'Skipped the %s marketplace: it is not added\n' "$marketplace"
-    fi
+    local marketplace plugin any_found=""
+    for marketplace in "${marketplaces[@]}"; do
+      plugin=issues@$marketplace
+      if claude_plugin list --json | node "$setup_json" plugin-installed "$plugin"; then
+        claude_plugin uninstall "$plugin"
+        removed=1 any_found=1
+      fi
+      if [[ -n $(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$marketplace") ]]; then
+        claude_plugin marketplace remove "$marketplace"
+        removed=1 any_found=1
+      fi
+    done
+    [[ -n $any_found ]] || printf 'Skipped the Claude plugin: it is not installed\n'
   }
 
   # Answers no without asking when standard input isn't a terminal.

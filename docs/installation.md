@@ -18,7 +18,7 @@ Run this command:
 curl -fsSL https://raw.githubusercontent.com/kevinthompson/herdr-issues/main/bootstrap | bash
 ```
 
-It downloads the repository's `bootstrap` script, which clones the repository into `~/.local/share/herdr-issues` when it isn't there, then runs that checkout's `install` script, which brings it up to date with `origin/main` and runs its `setup` script. Keep the folder: the `issues` command, the Claude plugin and Herdr's panel all run from it.
+It downloads the repository's `bootstrap` script, which clones the repository into `~/.local/share/herdr-issues` when it isn't there, then runs that checkout's `install` script, which brings it up to date with `origin/main` and runs its `setup` script. Keep the folder: the `issues` command and Herdr's panel run from it.
 
 To read the scripts before running them, clone the repository yourself and run its `install` script, which does the same:
 
@@ -33,7 +33,7 @@ When `node` is missing or older than 22.15, setup offers to install it before it
 The setup script always:
 
 - links the `issues` command to `~/.local/bin/issues`, refusing to replace a file there that isn't a link, and warning if that folder isn't on your `PATH`;
-- with Claude Code installed, adds the checkout as the `herdr-issues` plugin marketplace and installs the `issues@herdr-issues` plugin.
+- with Claude Code installed, adds the `kevinthompson` plugin marketplace from [kevinthompson/claude-marketplace](https://github.com/kevinthompson/claude-marketplace) and installs the `issues@kevinthompson` plugin from it, which comes from this repository's `main` branch on GitHub. It first removes the `herdr-issues` marketplace and the `issues@herdr-issues` plugin that earlier versions installed from the checkout.
 
 With Herdr installed, it also:
 
@@ -51,6 +51,17 @@ Setup puts the Issues panel in a column of its own beside the side panel that ho
 The Issues panel's `issues-panel` column has a weight of 1 beside the terminals' `main` node at 2, so the panel keeps its share of the window as the window resizes, after you drag its divider, and after you collapse it to its 32px strip and expand it again; Files and Changes keep Herdr's own sizing. Setup gives a layout an earlier setup fixed at 368px those weights.
 
 With Claude Code installed, start a new Claude Code session afterwards to load the plugin.
+
+## Installing only the Claude plugin
+
+The plugin also installs on its own, from Claude Code:
+
+```sh
+claude plugin marketplace add kevinthompson/claude-marketplace
+claude plugin install issues@kevinthompson
+```
+
+Its skills run the `issues` command, so on its own it can't work issues until setup has installed that command.
 
 ## Updating
 
@@ -80,7 +91,7 @@ The uninstall script removes:
 
 - the `~/.local/bin/issues` and, with Herdr, `~/.config/herdr-app/mods/issues` links, when they point into the checkout it runs from; anything else at those paths stays, and it says so;
 - each of the panel's keys in `~/.config/herdr-app/keys.json` that is still bound to the panel's action, keeping any you rebound;
-- the `issues@herdr-issues` plugin and the `herdr-issues` plugin marketplace from Claude Code;
+- the `issues@kevinthompson` plugin and the `kevinthompson` plugin marketplace from Claude Code, and the `issues@herdr-issues` plugin and `herdr-issues` marketplace earlier versions installed;
 - `~/.local/share/herdr-issues` itself, last, when it runs from there.
 
 It asks before each of these, and keeps them unless you answer yes:

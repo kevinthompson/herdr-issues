@@ -40,13 +40,13 @@ install() {
     linked_to=$(readlink "$mod_link")
     if [[ $linked_to != "$repo_root/mod" && $linked_to != "$repo_root" ]]; then
       linked="The issues mod"
-      repointed="Herdr load the mod, the issues command run, and Claude Code install the plugin"
+      repointed="Herdr load the mod and the issues command run"
     fi
   elif [[ -L $cli_link ]]; then
     linked_to=$(readlink "$cli_link")
     if [[ $linked_to != "$repo_root/bin/issues" ]]; then
       linked="The issues command"
-      repointed="the issues command run, and Claude Code install the plugin,"
+      repointed="the issues command run"
     fi
   fi
   if [[ -n $linked ]]; then

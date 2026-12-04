@@ -99,7 +99,7 @@ test("setup installs the CLI and the plugin without herdr-app, and says it skipp
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(appHome), false);
   assert.equal(readlinkSync(join(home, ".local/bin/issues")), join(checkout, "bin/issues"));
-  assert.match(readFileSync(log, "utf8"), /plugin install issues@herdr-issues\n/);
+  assert.match(readFileSync(log, "utf8"), /plugin install issues@kevinthompson\n/);
   assert.match(result.stderr, /herdr-app is not installed, so setup skips the Issues mod, its keys and its layout/);
   assert.doesNotMatch(result.stdout, /^== (Mod and CLI|Keys|Layout)$/m);
   assert.match(
@@ -135,24 +135,32 @@ test("setup adds the marketplace and installs the plugin when claude is installe
   assert.equal(result.status, 0, result.stderr);
   assert.match(
     readFileSync(log, "utf8"),
-    new RegExp(`plugin marketplace add ${checkout}\\n(.*\\n)*plugin install issues@herdr-issues\\n`),
+    /plugin marketplace add kevinthompson\/claude-marketplace\n(.*\n)*plugin install issues@kevinthompson\n/,
   );
   assert.doesNotMatch(result.stderr, /Claude plugin .* was skipped/);
-  assert.match(result.stdout, /^ {2}\[done\] Installed the issues@herdr-issues plugin$/m);
+  assert.match(result.stdout, /^ {2}\[done\] Installed the issues@kevinthompson plugin$/m);
   assert.match(result.stdout, /^ {2}\[todo\] Start a new Claude Code session to load the plugin$/m);
 });
 
-// Runs setup with the marketplace already pointing at the checkout and the plugin installed, `enabled` or not,
-// and returns the claude commands it ran.
-function runSetupWithInstalledPlugin(t, { enabled }) {
+const installedMarketplace = { name: "kevinthompson", installLocation: "/marketplaces/kevinthompson" };
+
+// Runs setup with Claude listing `marketplaces` and `plugins` as added, and returns the claude commands it ran.
+function runSetupWithInstalledPlugin(
+  t,
+  {
+    enabled,
+    marketplaces = [installedMarketplace],
+    plugins = [{ id: "issues@kevinthompson", scope: "user", enabled }],
+  },
+) {
   const folder = temporaryFolder(t);
   const checkout = createCheckout(join(folder, "clone"));
   const home = join(folder, "home");
   const appHome = join(home, ".config/herdr-app");
   const bin = binWithoutClaude(folder);
   const log = join(folder, "claude.log");
-  const marketplaces = JSON.stringify([{ name: "herdr-issues", path: checkout }]);
-  const plugins = JSON.stringify([{ id: "issues@herdr-issues", scope: "user", enabled }]);
+  marketplaces = JSON.stringify(marketplaces);
+  plugins = JSON.stringify(plugins);
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
@@ -178,15 +186,31 @@ esac
 test("setup updates an installed plugin and turns it on when it was turned off", (t) => {
   const { commands, stdout } = runSetupWithInstalledPlugin(t, { enabled: false });
 
-  assert.match(commands, /plugin update issues@herdr-issues\n(.*\n)*plugin enable issues@herdr-issues --scope user\n/);
-  assert.match(stdout, /issues@herdr-issues plugin was turned off; turned it on/);
+  assert.match(
+    commands,
+    /plugin marketplace update kevinthompson\n(.*\n)*plugin update issues@kevinthompson\n(.*\n)*plugin enable issues@kevinthompson --scope user\n/,
+  );
+  assert.match(stdout, /issues@kevinthompson plugin was turned off; turned it on/);
 });
 
 test("setup updates an installed plugin that is turned on without enabling it again", (t) => {
   const { commands } = runSetupWithInstalledPlugin(t, { enabled: true });
 
-  assert.match(commands, /plugin update issues@herdr-issues\n/);
-  assert.doesNotMatch(commands, /plugin enable/);
+  assert.match(commands, /plugin update issues@kevinthompson\n/);
+  assert.doesNotMatch(commands, /plugin enable|herdr-issues/);
+});
+
+test("setup replaces the plugin an earlier version installed from the checkout's own marketplace", (t) => {
+  const { commands, stdout } = runSetupWithInstalledPlugin(t, {
+    marketplaces: [{ name: "herdr-issues", path: "/clone" }],
+    plugins: [{ id: "issues@herdr-issues", scope: "user", enabled: true }],
+  });
+
+  assert.match(
+    commands,
+    /plugin uninstall issues@herdr-issues\nplugin marketplace remove herdr-issues\n(.*\n)*plugin marketplace add kevinthompson\/claude-marketplace\n(.*\n)*plugin install issues@kevinthompson\n/,
+  );
+  assert.match(stdout, /Removed the herdr-issues marketplace/);
 });
 
 // Answers each question setup asks on a pseudo-terminal with the next answer: a [y/N] question or a numbered

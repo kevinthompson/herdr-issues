@@ -37,17 +37,17 @@ function createCheckout(path) {
   return path;
 }
 
-// A claude that logs each command and lists the plugin and marketplace while they're installed.
-function stubClaude(bin, log) {
+// A claude that logs each command and lists the plugin and the `marketplace` it came from while they're installed.
+function stubClaude(bin, log, marketplace = "kevinthompson") {
   mkdirSync(bin, { recursive: true });
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
 echo "$*" >>"${log}"
 case "$*" in
-  "plugin list --json") [ -e "${log}.plugin" ] && echo '[{"id":"issues@herdr-issues"}]' || echo '[]' ;;
-  "plugin marketplace list --json") [ -e "${log}.plugin" ] && echo '[{"name":"herdr-issues","path":"/somewhere"}]' || echo '[]' ;;
-  "plugin marketplace remove herdr-issues") rm -f "${log}.plugin" ;;
+  "plugin list --json") [ -e "${log}.plugin" ] && echo '[{"id":"issues@${marketplace}"}]' || echo '[]' ;;
+  "plugin marketplace list --json") [ -e "${log}.plugin" ] && echo '[{"name":"${marketplace}","installLocation":"/somewhere"}]' || echo '[]' ;;
+  "plugin marketplace remove ${marketplace}") rm -f "${log}.plugin" ;;
 esac
 `,
     { mode: 0o755 },
@@ -140,9 +140,24 @@ test("uninstall removes the links into the checkout, the mod's keys and the plug
   assert.deepEqual(readJson(join(installed.appHome, "keys.json")), { global: { "cmd-k": "palette" } });
   assert.match(
     readFileSync(installed.log, "utf8"),
-    /plugin uninstall issues@herdr-issues\nplugin marketplace list --json\nplugin marketplace remove herdr-issues/,
+    /plugin uninstall issues@kevinthompson\nplugin marketplace list --json\nplugin marketplace remove kevinthompson/,
   );
   assert.equal(existsSync(installed.checkout), true);
+});
+
+test("uninstall removes the plugin and marketplace an earlier version installed from the checkout", (t) => {
+  const folder = temporaryFolder(t);
+  const installed = installedHome(folder);
+  stubClaude(installed.bin, installed.log, "herdr-issues");
+
+  const result = runUninstall(installed.checkout, installed);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    readFileSync(installed.log, "utf8"),
+    /plugin uninstall issues@herdr-issues\nplugin marketplace list --json\nplugin marketplace remove herdr-issues/,
+  );
+  assert.doesNotMatch(readFileSync(installed.log, "utf8"), /remove kevinthompson/);
 });
 
 test("uninstall leaves links into another checkout and keys the person rebound", (t) => {
@@ -291,7 +306,7 @@ test("uninstall removes the CLI link and the plugin from a home without Herdr", 
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(isLink(join(home, ".local/bin/issues")), false);
-  assert.match(readFileSync(log, "utf8"), /plugin uninstall issues@herdr-issues\n/);
+  assert.match(readFileSync(log, "utf8"), /plugin uninstall issues@kevinthompson\n/);
   assert.equal(existsSync(appHome), false);
   assert.match(result.stdout, /Done\./);
 });

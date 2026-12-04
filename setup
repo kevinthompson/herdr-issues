@@ -7,8 +7,10 @@
 #     SKIP_DEV_DEPENDENCIES is set, as the README's install sets it
 #   - links the mod folder (mod/) to $HERDR_APP_HOME/mods/issues (default ~/.config/herdr-app/mods/issues),
 #     repointing a link an older install made to the checkout itself
-#   - adds the repository as the herdr-issues plugin marketplace and installs issues@herdr-issues,
-#     which brings the issues:* skills and the Claude hooks; without claude it skips the plugin with a warning
+#   - adds the kevinthompson plugin marketplace (github.com/kevinthompson/claude-marketplace) and installs
+#     issues@kevinthompson from it, which brings the issues:* skills and the Claude hooks from this repository's
+#     main branch on GitHub; it first removes the herdr-issues marketplace and its issues@herdr-issues plugin,
+#     which earlier versions installed from the checkout; without claude it skips the plugin with a warning
 #   - adds the mod's keys (mod/keys.json) to $HERDR_APP_HOME/keys.json, keeping any key already bound
 #     to something else, except a binding an earlier version of the mod made, such as cmd-shift-i to
 #     layout.toggle:panel
@@ -19,7 +21,7 @@
 #     opens with, or says how to switch
 #   - links the issues CLI (bin/issues) to ~/.local/bin/issues, refusing to replace a file there that isn't a link
 # It refuses in a linked worktree, whose folder goes away when the worktree closes.
-# Running it again re-links the mod and the CLI and updates the plugin to this checkout's version, turning it
+# Running it again re-links the mod and the CLI and updates the plugin to the version on GitHub, turning it
 # back on if it was turned off.
 # It prints each of these as a step through scripts/terminal-output.sh, ending with a summary of what it installed,
 # what it skipped and what is left for the person to do.
@@ -32,8 +34,11 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 mod_root="$repo_root/mod"
-marketplace=herdr-issues
+marketplace=kevinthompson
+marketplace_repo=kevinthompson/claude-marketplace
 plugin="issues@$marketplace"
+checkout_marketplace=herdr-issues
+checkout_plugin="issues@$checkout_marketplace"
 herdr_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 mod_link="$herdr_home/mods/issues"
 keys_file="$herdr_home/keys.json"
@@ -236,12 +241,21 @@ run_claude_plugin() {
   [[ -z $result ]] || done_line "$result"
 }
 
-marketplace_path() {
-  claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$marketplace"
+marketplace_added() {
+  [[ -n $(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$1") ]]
 }
 
 plugin_installed() {
-  claude_plugin list --json | node "$setup_json" plugin-installed "$plugin"
+  claude_plugin list --json | node "$setup_json" plugin-installed "${1:-$plugin}"
+}
+
+# Both copies of the plugin would load their skills and hooks side by side.
+remove_checkout_marketplace() {
+  marketplace_added "$checkout_marketplace" || return 0
+  if plugin_installed "$checkout_plugin"; then
+    run_claude_plugin "Uninstalled the $checkout_plugin plugin, which installed from a checkout" uninstall "$checkout_plugin"
+  fi
+  run_claude_plugin "Removed the $checkout_marketplace marketplace" marketplace remove "$checkout_marketplace"
 }
 
 plugin_enabled() {
@@ -257,18 +271,11 @@ install_plugin() {
     return
   fi
 
-  local registered_path
-  registered_path=$(marketplace_path)
-  if [[ -n $registered_path && $registered_path != "$repo_root" ]]; then
-    detail_line "The $marketplace marketplace points to $registered_path; pointing it to $repo_root"
-    run_claude_plugin "" marketplace remove "$marketplace"
-    registered_path=""
-  fi
-
-  if [[ -z $registered_path ]]; then
-    run_claude_plugin "Added the $marketplace marketplace from $repo_root" marketplace add "$repo_root"
-  else
+  remove_checkout_marketplace
+  if marketplace_added "$marketplace"; then
     run_claude_plugin "Updated the $marketplace marketplace" marketplace update "$marketplace"
+  else
+    run_claude_plugin "Added the $marketplace marketplace from $marketplace_repo" marketplace add "$marketplace_repo"
   fi
 
   if plugin_installed; then
