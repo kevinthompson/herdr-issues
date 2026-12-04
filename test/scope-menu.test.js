@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
 import { byId, callArg, texts, walk } from "./support/gpui.js";
 import { openScopeMenu, openLabelMenu, ScopeMenu, HAIR_SPACE } from "../mod/menu.js";
-import { scopesFor } from "../mod/trackers/linear.js";
+import { scopesFor } from "../core/trackers/linear.js";
 
 const THEME = { foreground: "#eeeeee", muted: "#999999", border: "#333333", popover: "#111111" };
 

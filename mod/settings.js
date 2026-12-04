@@ -25,7 +25,7 @@ import { RepositorySettings } from "./repository-settings.js";
 /** @import { AsyncContext, Context } from "gpui-kit" */
 /** @import { CurrentTracker } from "./repository-settings.js" */
 /** @import { Theme } from "./menu.js" */
-/** @import { Project } from "./trackers/index.js" */
+/** @import { Project } from "./core.js" */
 
 /** @typedef {RepositorySettings | GlobalSettings} Form */
 

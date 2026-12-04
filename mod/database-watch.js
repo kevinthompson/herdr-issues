@@ -5,8 +5,8 @@
 // watcher dropped paths; the reads' churn can cause that, so it's ignored and the poll catches anything missed.
 import { exec, watchFolder } from "herdr";
 
-/** @typedef {import("./trackers/index.js").Tracker} Tracker */
-/** @typedef {import("./trackers/index.js").Project} Project */
+/** @typedef {import("./core.js").Tracker} Tracker */
+/** @typedef {import("./core.js").Project} Project */
 
 export const SETTLE_MS = 300;
 

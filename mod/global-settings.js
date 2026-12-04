@@ -12,7 +12,7 @@
 // number before it can be saved. Each opens on the top level's value. Each select leads with a Default choice and each field
 // shows the default as placeholder, and either removes the key, so the default applies. Each change saves as it's
 // made (settings-form.js), writing only the changed keys, the approval settings with saveTopLevelSettings
-// (setting.js) and the rest with savePanelTopLevelSettings (panel-settings.js); a field holding a
+// (core/trackers/setting.js) and the rest with savePanelTopLevelSettings (panel-settings.js); a field holding a
 // value that can't be saved writes nothing until it's fixed.
 import { div } from "gpui-kit";
 import { InputState } from "gpui-base";
@@ -28,7 +28,7 @@ import {
   ownApproval,
   saveTopLevelSettings,
   topLevelSettings,
-} from "./trackers/setting.js";
+} from "./core.js";
 import {
   DEFAULT_CLOSE,
   DEFAULT_POLL_SECONDS,

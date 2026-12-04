@@ -4,7 +4,7 @@
 // { [id]: { root, on, issueId, field, value, previous, failed?: string } }, or for labels,
 // { [id]: { root, on, issueId, field: "labels", add, remove, failed?: string } }
 import { shared, setShared } from "herdr";
-/** @import { Issue, IssueChanges } from "./trackers/index.js" */
+/** @import { Issue, IssueChanges } from "./core.js" */
 
 /**
  * @typedef {object} FieldEdit

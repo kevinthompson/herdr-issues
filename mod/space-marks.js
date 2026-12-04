@@ -4,10 +4,9 @@
 // applies the marks every second, so they follow agents at once, and SpaceIssues reads each issue space's issue from
 // its tracker once per poll interval.
 /** @import { SpaceInfo, AgentInfo, Status } from "herdr" */
-/** @import { Project } from "./trackers/index.js" */
+/** @import { Project } from "./core.js" */
 import { issueIdInSpaceName, issueIdOfSpace, markedSpaceName, unmarkedSpaceName } from "./space-name.js";
-import { repositoryRoot } from "./location.js";
-import { trackerFor } from "./trackers/index.js";
+import { repositoryRoot, trackerFor } from "./core.js";
 
 const CLOSED_STATUSES = new Set(["done", "canceled"]);
 

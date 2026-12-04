@@ -4,10 +4,9 @@
 // the start of the name or whitespace, so a mark before the name, such as `󰄱   #123`, still matches. The marks for
 // whether a space's session is working, waiting on the person or done are here too, for the panel (space-marks.js), and a new issue
 // space, which the panel opens, is named marked working from the start.
-/** @import { Project } from "./trackers/index.js" */
-import { mainCheckout } from "./location.js";
+/** @import { Project } from "./core.js" */
+import { mainCheckout, repositoryName, trackerSetting } from "./core.js";
 import { spaceNameTemplate } from "./panel-settings.js";
-import { repositoryName, trackerSetting } from "./trackers/setting.js";
 
 // A Linear ID such as ABC-12, or a GitHub ID such as #12.
 const ISSUE_ID = String.raw`[A-Z][A-Z0-9]*-\d+|#\d+`;

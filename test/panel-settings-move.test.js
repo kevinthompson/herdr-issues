@@ -10,7 +10,7 @@ import {
   writePanelSettings,
   writeSettings,
 } from "./support/settings.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { forgetLookups } from "../core/lookups.js";
 import { closeSettings, panelSettingsPath, pollSettings, saveCloseSetting } from "../mod/panel-settings.js";
 
 beforeEach(() => {

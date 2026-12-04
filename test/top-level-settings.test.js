@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { removeSettingsFiles, writePanelSettings, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { forgetLookups } from "../core/lookups.js";
 import { closeSettings, worktreeCommandTemplate } from "../mod/panel-settings.js";
 import { issueSpaceName } from "../mod/space-name.js";
 import { main } from "../cli/main.js";

@@ -2,13 +2,13 @@
 // creates or finds the worktree on the issue's branch, then selects the space already showing it, or opens one on it
 // behind what's shown, named with the issue's space name and running the repository's worktreeCommand
 // (worktree-command.js). The Herdr sidebar nests worktree spaces under a space on the main checkout, so one named with
-// the repository's name setting (trackers/setting.js) opens first when none shows it.
-/** @import { Issue, Project } from "./trackers/index.js" */
+// the repository's name setting (core/trackers/setting.js) opens first when none shows it.
+/** @import { Issue, Project } from "./core.js" */
 import { exec, run, updates } from "herdr";
-import { mainCheckout } from "./location.js";
+import { mainCheckout } from "./core.js";
+import { spaceShowing } from "./worktree.js";
 import { openBehindArgs } from "./open-behind.js";
 import { nameSettings } from "./panel-settings.js";
-import { spaceShowing } from "./worktree.js";
 import { worktreeCommandTab } from "./worktree-command.js";
 
 // issues worktree sets up new checkouts, which can take minutes in a box app.

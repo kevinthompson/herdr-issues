@@ -16,7 +16,7 @@
  * }} RemovalChecks
  */
 import { exec, run, spaces, panes, openOverlay } from "herdr";
-import { branchState, checkouts } from "./worktree.js";
+import { branchState, checkouts } from "./core.js";
 import { checksAnswered, removalFindings, removesWithoutAsking, runChecks, PASS } from "./removal.js";
 
 export const DIALOG_DELAY_MS = 300;

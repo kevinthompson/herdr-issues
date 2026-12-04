@@ -13,10 +13,10 @@ import { v_flex, h_flex } from "gpui-base";
 import { props, openOverlay, closeOverlay, theme, shared, setShared } from "herdr";
 import { requestFieldEdit } from "./edits.js";
 import { labelGroups } from "./label-order.js";
-import { STATUSES, STATUS_LABELS, PRIORITIES, statusIcon } from "./issue.js";
+import { STATUSES, STATUS_LABELS, PRIORITIES, statusIcon } from "./core.js";
 import { statusColor } from "./colors.js";
 
-/** @import { Issue, Project, TrackerScope } from "./trackers/index.js" */
+/** @import { Issue, Project, TrackerScope } from "./core.js" */
 /** @import { Context } from "gpui-kit" */
 
 /** @typedef {Record<string, import("gpui-kit").Color>} Theme The mod's theme: the kit's tokens plus the ones herdr adds, such as `dim` and `raised`. */

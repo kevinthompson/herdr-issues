@@ -56,16 +56,58 @@ var init_relaunch = __esm({
   }
 });
 
-// cli/herdr.js
+// core/host.js
+var host_exports = {};
+__export(host_exports, {
+  appHome: () => appHome,
+  exec: () => exec,
+  folderNames: () => folderNames,
+  home: () => home,
+  readTextFile: () => readTextFile,
+  setHost: () => setHost,
+  writeTextFile: () => writeTextFile
+});
+function setHost(host2) {
+  current = host2;
+}
+function host() {
+  if (!current) throw new Error("core/host.js: setHost was not called before core ran");
+  return current;
+}
+var current, exec, readTextFile, writeTextFile, folderNames, home, appHome;
+var init_host = __esm({
+  "core/host.js"() {
+    "use strict";
+    current = null;
+    exec = (command, args, options) => host().exec(command, args, options);
+    readTextFile = (path, options) => host().readTextFile(path, options);
+    writeTextFile = (path, text2, expected) => host().writeTextFile(path, text2, expected);
+    folderNames = (path) => host().folderNames(path);
+    home = () => host().home();
+    appHome = () => host().appHome();
+  }
+});
+
+// cli/node-host.js
+var node_host_exports = {};
+__export(node_host_exports, {
+  appHome: () => appHome2,
+  exec: () => exec2,
+  folderNames: () => folderNames2,
+  home: () => home2,
+  nodeHost: () => nodeHost,
+  readTextFile: () => readTextFile2,
+  writeTextFile: () => writeTextFile2
+});
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join as join2 } from "node:path";
 function refuseRemote(on) {
   if (on != null) throw new Error(`the issues CLI can't reach another machine (${on})`);
 }
-function exec(command, args = [], { cwd, on = null, timeout = DEFAULT_TIMEOUT_MS } = {}) {
+function exec2(command, args = [], { cwd, on = null, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     refuseRemote(on);
     const options = { cwd, timeout: Math.min(timeout, MAX_TIMEOUT_MS), maxBuffer: MAX_OUTPUT_BYTES, encoding: "utf8" };
@@ -76,7 +118,7 @@ function exec(command, args = [], { cwd, on = null, timeout = DEFAULT_TIMEOUT_MS
     });
   });
 }
-async function readTextFile(path, { on = null } = {}) {
+async function readTextFile2(path, { on = null } = {}) {
   refuseRemote(on);
   try {
     return await readFile(path, "utf8");
@@ -85,28 +127,28 @@ async function readTextFile(path, { on = null } = {}) {
     throw error;
   }
 }
-async function writeTextFile(path, text2, expected) {
-  const current = await readTextFile(path);
-  if (current !== expected) throw new Error(`${path} changed since it was read`);
+async function writeTextFile2(path, text2, expected) {
+  const current2 = await readTextFile2(path);
+  if (current2 !== expected) throw new Error(`${path} changed since it was read`);
   const temporary = join2(dirname(path), `.${randomBytes(6).toString("hex")}.tmp`);
   await writeFile(temporary, text2, "utf8");
   await rename(temporary, path);
   return null;
 }
-var DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_OUTPUT_BYTES, home, appHome, spaces, panes;
-var init_herdr = __esm({
-  "cli/herdr.js"() {
+var DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_OUTPUT_BYTES, home2, appHome2, folderNames2, nodeHost;
+var init_node_host = __esm({
+  "cli/node-host.js"() {
     DEFAULT_TIMEOUT_MS = 3e4;
     MAX_TIMEOUT_MS = 6e5;
     MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-    home = () => homedir();
-    appHome = () => process.env.HERDR_APP_HOME || join2(homedir(), ".config/herdr-app");
-    spaces = () => [];
-    panes = () => [];
+    home2 = () => homedir();
+    appHome2 = () => process.env.HERDR_APP_HOME || join2(homedir(), ".config/herdr-app");
+    folderNames2 = (path) => readdir(path);
+    nodeHost = { exec: exec2, readTextFile: readTextFile2, writeTextFile: writeTextFile2, folderNames: folderNames2, home: home2, appHome: appHome2 };
   }
 });
 
-// mod/lookups.js
+// core/lookups.js
 function cachedLookup(keep = () => true) {
   const answers = /* @__PURE__ */ new Map();
   caches.push(answers);
@@ -135,17 +177,16 @@ function forgetLookups() {
 }
 var caches;
 var init_lookups = __esm({
-  "mod/lookups.js"() {
+  "core/lookups.js"() {
     "use strict";
     caches = [];
   }
 });
 
-// mod/location.js
-import { readdir } from "fs/promises";
+// core/repository.js
 async function isRepositoryFolder(folder) {
   if (folder === null) return false;
-  const names = await readdir(folder).catch(
+  const names = await folderNames(folder).catch(
     /** @returns {string[]} */
     () => []
   );
@@ -181,10 +222,10 @@ ${projectRoot}`,
   return main3 ?? projectRoot;
 }
 var cachedRoot, cachedMainCheckout, stillThere;
-var init_location = __esm({
-  "mod/location.js"() {
+var init_repository = __esm({
+  "core/repository.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_lookups();
     cachedRoot = cachedLookup(
       /** @param {string | null} root */
@@ -198,20 +239,20 @@ var init_location = __esm({
   }
 });
 
-// mod/config-folder.js
+// core/config-folder.js
 var configFolder;
 var init_config_folder = __esm({
-  "mod/config-folder.js"() {
+  "core/config-folder.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     configFolder = () => `${home()}/.config/issues`;
   }
 });
 
-// mod/issue.js
+// core/issue.js
 var STATUSES, STATUS_LABELS, PRIORITIES, priorityRank, hasPullRequestOnBranch, UNSTARTED_STATUSES, isUnstarted, needsNewBranch, HOUR_MS, DAY_MS;
 var init_issue = __esm({
-  "mod/issue.js"() {
+  "core/issue.js"() {
     "use strict";
     STATUSES = ["triage", "backlog", "todo", "in-progress", "in-review", "done", "canceled"];
     STATUS_LABELS = {
@@ -234,22 +275,22 @@ var init_issue = __esm({
   }
 });
 
-// mod/trackers/labels.js
+// core/trackers/labels.js
 function refuseUnknownLabels(names, known, place) {
   const unknown = names.filter((name) => !known.includes(name));
   if (unknown.length === 1) throw new Error(`${place} has no label named ${unknown[0]}`);
   if (unknown.length) throw new Error(`${place} has no labels named ${unknown.join(", ")}`);
 }
 var init_labels = __esm({
-  "mod/trackers/labels.js"() {
+  "core/trackers/labels.js"() {
     "use strict";
   }
 });
 
-// mod/trackers/linear-project-icons.js
+// core/trackers/linear-project-icons.js
 var LUCIDE_BY_LINEAR_NAME, GENERIC_PROJECT_ICON, projectIcon;
 var init_linear_project_icons = __esm({
-  "mod/trackers/linear-project-icons.js"() {
+  "core/trackers/linear-project-icons.js"() {
     "use strict";
     LUCIDE_BY_LINEAR_NAME = new Map(
       Object.entries({
@@ -317,7 +358,7 @@ var init_linear_project_icons = __esm({
   }
 });
 
-// mod/package-managers.js
+// core/package-managers.js
 async function packageManagers() {
   const [devboxGlobals, brew] = await Promise.all([
     exec("devbox", ["global", "list"]).catch(
@@ -340,9 +381,9 @@ function installCommands(managers, packageName) {
 }
 var succeeded, listsPackages, INSTALL_COMMANDS;
 var init_package_managers = __esm({
-  "mod/package-managers.js"() {
+  "core/package-managers.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     succeeded = (result) => result?.code === 0;
     listsPackages = (result) => succeeded(result) && /^\* /m.test(result.stdout);
     INSTALL_COMMANDS = {
@@ -352,14 +393,14 @@ var init_package_managers = __esm({
   }
 });
 
-// mod/trackers/problems.js
+// core/trackers/problems.js
 async function installFix(packageName, instructions) {
   const commands = installCommands(await packageManagers(), packageName);
   return `Install it ${commands ? `with ${commands}` : instructions}, then check again.`;
 }
 var SetupProblem, LINEAR_KEY_PAGE, LINEAR_KEY_FILE, LINEAR_KEY_VARIABLE, LINEAR_KEY_FIX, ghMissing, ghLoggedOut, ghFailed, bdMissing, BEADS_NOT_INITIALIZED, beadsNotInitialized, bdFailed, LINEAR_KEY_PROBLEM, linearKeyMissing, linearKeyUnreadable, linearKeyInvalid, badSetting, badApprovalSetting, settingsUnreadable;
 var init_problems = __esm({
-  "mod/trackers/problems.js"() {
+  "core/trackers/problems.js"() {
     "use strict";
     init_package_managers();
     SetupProblem = class extends Error {
@@ -422,7 +463,7 @@ var init_problems = __esm({
   }
 });
 
-// mod/trackers/linear.js
+// core/trackers/linear.js
 function statusOf(state) {
   if (state.type === "started" && isMergedState(state)) return "done";
   if (state.type === "started") return isReviewState(state) ? "in-review" : "in-progress";
@@ -768,9 +809,9 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
       if (priority !== void 0) input.priority = priority;
       if (order !== void 0) input.sortOrder = order;
       if (body !== void 0) {
-        const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed in Linear while you were editing it`);
+        const current2 = await get(issue.id);
+        if (!current2) throw new Error(`${issue.id} no longer exists`);
+        if (current2.body !== issue.body) throw new Error(`${issue.id} changed in Linear while you were editing it`);
         input.description = body;
       }
       if (Object.keys(input).length) await linear(UPDATE, { id: issue.linearId, input });
@@ -779,9 +820,9 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
     // shown from the cache may be out of date and someone else may have claimed it since.
     async start(issue) {
       const input = { stateId: await stateFor(issue, "in-progress") };
-      const { viewer, issue: current } = await linear(ASSIGNEE_AND_VIEWER, { id: issue.linearId });
-      if (!current) throw new Error(`${issue.id} no longer exists`);
-      if (!current.assignee) input.assigneeId = viewer.id;
+      const { viewer, issue: current2 } = await linear(ASSIGNEE_AND_VIEWER, { id: issue.linearId });
+      if (!current2) throw new Error(`${issue.id} no longer exists`);
+      if (!current2.assignee) input.assigneeId = viewer.id;
       await linear(UPDATE, { id: issue.linearId, input });
     }
   };
@@ -789,11 +830,11 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
 }
 var noResult, STATUS_LABELS2, API_URL, PAGE_SIZE, MAX_PAGES, RECENTLY_FINISHED, COMMENTS, VIEW_FILTER_TTL_MS, TEAM_TTL_MS, ISSUE_FIELDS, PAGE, MERGED_STATE, TRIAGE_STATE, openState, FINISHED_STATES, CANCELED_STATE, MY_ISSUES, TEAM_ISSUES, VIEW_FILTER, teamOrSubTeam, FILTERED_ISSUES_IN_STATE, TEAM_PROJECTS, ISSUE, TEAM_STATES, ASSIGNEE_AND_VIEWER, VIEWER, UPDATE, TEAM_LABELS, ADD_LABEL, REMOVE_LABEL, labelName, STATUS_TYPES, isReviewState, isMergedState, isFinished, viewId, linearKeyPath, unmovedKeyPath, KEYCHAIN_ITEM, FIELD, PRINT_KEY_VARIABLE, ASK_FOR_KEY_VARIABLE, cachedApiKey, readApiKey, PROJECT_STATUS_ORDER, asRankable, statusRank, cachedOriginRepoName, viewFilters, teams;
 var init_linear = __esm({
-  "mod/trackers/linear.js"() {
+  "core/trackers/linear.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_config_folder();
-    init_location();
+    init_repository();
     init_lookups();
     init_issue();
     init_labels();
@@ -898,7 +939,7 @@ var init_linear = __esm({
   }
 });
 
-// mod/trackers/github.js
+// core/trackers/github.js
 function pullRequestStatus({ state, isDraft }) {
   if (state === "MERGED") return "merged";
   if (state === "CLOSED") return "closed";
@@ -1060,10 +1101,10 @@ async function githubTracker({ root: projectRoot, on }, setting2) {
     if (status2 === "done") return editIssue(issue, { state: "closed", state_reason: "completed" });
     if (status2 === "canceled") return editIssue(issue, { state: "closed", state_reason: "not_planned" });
     if (issue.status === "done" || issue.status === "canceled") await editIssue(issue, { state: "open" });
-    const login = await viewer(), current = await get(issue.id);
-    if (!current) throw new Error(`${issue.id} no longer exists`);
-    if (status2 === "in-progress" && !current.assigneeLogins.length) await assignees(issue, "POST", login);
-    if (status2 === "todo" && current.assigneeLogins.includes(login)) await assignees(issue, "DELETE", login);
+    const login = await viewer(), current2 = await get(issue.id);
+    if (!current2) throw new Error(`${issue.id} no longer exists`);
+    if (status2 === "in-progress" && !current2.assigneeLogins.length) await assignees(issue, "POST", login);
+    if (status2 === "todo" && current2.assigneeLogins.includes(login)) await assignees(issue, "DELETE", login);
   }
   return {
     kind: "github",
@@ -1089,9 +1130,9 @@ async function githubTracker({ root: projectRoot, on }, setting2) {
     async update(issue, { status: status2, body, addLabels = [], removeLabels = [] }) {
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
       if (body !== void 0) {
-        const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed on GitHub while you were editing it`);
+        const current2 = await get(issue.id);
+        if (!current2) throw new Error(`${issue.id} no longer exists`);
+        if (current2.body !== issue.body) throw new Error(`${issue.id} changed on GitHub while you were editing it`);
         await editIssue(issue, { body });
       }
       if (status2 !== void 0) await setStatus(issue, status2);
@@ -1104,10 +1145,10 @@ async function githubTracker({ root: projectRoot, on }, setting2) {
 }
 var noResult2, PAGE_SIZE2, MAX_PAGES2, RECENTLY_CLOSED, BLOCKERS, BRANCH_SLUG_LENGTH, MAX_LABELS, COMMENTS2, ISSUE_FIELDS2, ISSUES, ISSUE2, SETTABLE_STATUSES, issueNumber, viewerLogin, originRepositories, ghIn, githubRepository;
 var init_github = __esm({
-  "mod/trackers/github.js"() {
+  "core/trackers/github.js"() {
     "use strict";
-    init_herdr();
-    init_location();
+    init_host();
+    init_repository();
     init_problems();
     init_labels();
     noResult2 = () => null;
@@ -1147,7 +1188,7 @@ var init_github = __esm({
   }
 });
 
-// mod/trackers/beads.js
+// core/trackers/beads.js
 function suggestedBranch2({ id, title }) {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, BRANCH_SLUG_LENGTH2).replace(/^-+|-+$/g, "");
   return slug ? `${id}-${slug}` : id;
@@ -1255,9 +1296,9 @@ async function beadsTracker({ root: projectRoot, on }) {
       if (status2 !== void 0 && !toBeads[status2]) throw new Error(`Beads issues can't be set to ${status2}`);
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
       if (body !== void 0) {
-        const current = await get(issue.id);
-        if (!current) throw new Error(`${issue.id} no longer exists`);
-        if (current.body !== issue.body) throw new Error(`${issue.id} changed in Beads while you were editing it`);
+        const current2 = await get(issue.id);
+        if (!current2) throw new Error(`${issue.id} no longer exists`);
+        if (current2.body !== issue.body) throw new Error(`${issue.id} changed in Beads while you were editing it`);
       }
       const args = [
         ...status2 !== void 0 ? ["--status", toBeads[status2]] : [],
@@ -1273,10 +1314,10 @@ async function beadsTracker({ root: projectRoot, on }) {
 }
 var noResult3, RECENTLY_CLOSED2, BRANCH_SLUG_LENGTH2, UNFINISHED_STATUSES, BD_INIT_TIMEOUT_MS, ALL_ISSUES_SCOPE, EPIC_SCOPE_PREFIX, STATUS_FROM_BEADS, STATUS_TO_BEADS, REVIEW_STATUS, PRIORITY_FROM_BEADS, PRIORITY_TO_BEADS, openBlockers2, bdIn, cachedInstalls, checkBeadsInstalled;
 var init_beads = __esm({
-  "mod/trackers/beads.js"() {
+  "core/trackers/beads.js"() {
     "use strict";
-    init_herdr();
-    init_location();
+    init_host();
+    init_repository();
     init_lookups();
     init_problems();
     init_labels();
@@ -1314,7 +1355,7 @@ var init_beads = __esm({
   }
 });
 
-// mod/trackers/setting.js
+// core/trackers/setting.js
 function parseSettings(text2) {
   try {
     return JSON.parse(text2);
@@ -1541,11 +1582,11 @@ async function saveTopLevelSettings(changes) {
 }
 var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, DEFAULT_WORKTREE_FOLDER, expandHome, abbreviateHome, cachedSettings, readTextOrNull, readSettings, checkTopLevel, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS, TRACKER_KEYS, REPOSITORY_KEYS, LINEAR_VIEW_URL, TOP_LEVEL_KEYS;
 var init_setting = __esm({
-  "mod/trackers/setting.js"() {
+  "core/trackers/setting.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_config_folder();
-    init_location();
+    init_repository();
     init_lookups();
     init_github();
     init_problems();
@@ -1599,7 +1640,7 @@ var init_setting = __esm({
   }
 });
 
-// mod/trackers/index.js
+// core/trackers/index.js
 async function trackerFor(project) {
   const setting2 = await trackerSetting(project);
   if (setting2?.tracker === "github") return githubTracker(project, setting2);
@@ -1607,7 +1648,7 @@ async function trackerFor(project) {
   return linearTracker(project, setting2);
 }
 var init_trackers = __esm({
-  "mod/trackers/index.js"() {
+  "core/trackers/index.js"() {
     "use strict";
     init_linear();
     init_github();
@@ -1616,7 +1657,7 @@ var init_trackers = __esm({
   }
 });
 
-// mod/worktree.js
+// core/worktree.js
 async function git(cwd, args, on) {
   const result = await exec("git", args, { cwd, on }).catch(
     /** @returns {ExecResult | null} */
@@ -1632,46 +1673,36 @@ async function checkouts(root, on) {
     branch: /^branch refs\/heads\/(.*)$/m.exec(block)?.[1] ?? null
   })).filter((checkout) => checkout.path);
 }
-function spaceShowing(path, on) {
-  const paneList = panes();
-  return spaces().find((space) => {
-    if ((space.machine ?? null) !== (on ?? null)) return false;
-    const tabs = new Set(space.tabs.map((tab) => tab.id));
-    const folder = paneList.find((pane) => tabs.has(pane.tab) && pane.cwd)?.cwd ?? space.folder;
-    return isInside(folder, path);
-  }) ?? null;
-}
 async function worktreeFor(branch2, { root, on }) {
   if (!branch2) return null;
   const [main3, ...linked] = await checkouts(root, on);
   const worktree2 = linked.find((checkout) => checkout.branch === branch2);
   if (!main3 || !worktree2) return null;
-  return { ...worktree2, on, main: main3, space: spaceShowing(worktree2.path, on) };
+  return { ...worktree2, on, main: main3 };
 }
-var isInside, MAIN_BRANCHES;
+var MAIN_BRANCHES;
 var init_worktree = __esm({
-  "mod/worktree.js"() {
+  "core/worktree.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_setting();
-    isInside = (folder, path) => folder === path || folder?.startsWith(`${path}/`);
     MAIN_BRANCHES = ["main", "master"];
   }
 });
 
-// mod/file-key.js
+// core/file-key.js
 function fileKey(text2) {
   let hash = 2166136261;
   for (let index = 0; index < text2.length; index++) hash = Math.imul(hash ^ text2.charCodeAt(index), 16777619) >>> 0;
   return hash.toString(16).padStart(8, "0");
 }
 var init_file_key = __esm({
-  "mod/file-key.js"() {
+  "core/file-key.js"() {
     "use strict";
   }
 });
 
-// mod/shared-context.js
+// core/shared-context.js
 function describe(tracker3, scopeId) {
   const { scope, project, milestone } = findScope(tracker3.scopes, scopeId) ?? { scope: tracker3.scopes[0] };
   const prefix = scope.id.match(/^(view|epic):/)?.[1];
@@ -1746,9 +1777,9 @@ async function touchChangedStamp() {
 }
 var changedStampPath, scopeFolder, scopePath, openIssuePath, naming, publishedOpenIssue;
 var init_shared_context = __esm({
-  "mod/shared-context.js"() {
+  "core/shared-context.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_config_folder();
     init_file_key();
     init_linear();
@@ -1760,7 +1791,7 @@ var init_shared_context = __esm({
   }
 });
 
-// mod/merge.js
+// core/merge.js
 async function git2(cwd, args, on) {
   const result = await exec("git", args, { cwd, on }).catch(
     /** @returns {ExecResult | null} */
@@ -1872,9 +1903,9 @@ async function pushMain(main3, on) {
 }
 var MergeRefusal, MergedWithProblems, changedFiles, commitsMainLacks, uncleanMerge;
 var init_merge = __esm({
-  "mod/merge.js"() {
+  "core/merge.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     init_worktree();
     init_setting();
     init_shared_context();
@@ -2003,7 +2034,7 @@ async function openWorktree({ cwd, branch: branch2, isNew = false }) {
 var GIT_TIMEOUT_MS, RECENT_FETCH_MS, FETCH_RETRY_DELAY_MS, FETCHED_MARKER, sleep, lastLine, exists, warn, progress, hasRef, branchFolderName;
 var init_worktree2 = __esm({
   "cli/worktree.js"() {
-    init_herdr();
+    init_host();
     init_worktree();
     init_setting();
     GIT_TIMEOUT_MS = 10 * 60 * 1e3;
@@ -2148,7 +2179,7 @@ function config(project, args) {
 var ConfigRefusal, ConfigUsageError, BOOLEAN_KEYS, ENTRY_ONLY_KEYS, CHANGEABLE_KEYS, parsedValue, placeName, TRACKER_ARGUMENTS, sourced, SUBCOMMANDS;
 var init_config = __esm({
   "cli/config.js"() {
-    init_location();
+    init_repository();
     init_problems();
     init_setting();
     ConfigRefusal = class extends Error {
@@ -2178,7 +2209,7 @@ var init_config = __esm({
   }
 });
 
-// mod/pull-request-checks.js
+// core/pull-request-checks.js
 async function pullRequestChecks(branch2, { cwd, on = null }) {
   const result = await exec("gh", ["pr", "checks", branch2, "--json", "name,bucket"], { cwd, on }).catch(
     (error) => ({ stdout: "", stderr: String(error?.message ?? error) })
@@ -2197,9 +2228,9 @@ async function pullRequestChecks(branch2, { cwd, on = null }) {
 }
 var FAILED_BUCKETS;
 var init_pull_request_checks = __esm({
-  "mod/pull-request-checks.js"() {
+  "core/pull-request-checks.js"() {
     "use strict";
-    init_herdr();
+    init_host();
     FAILED_BUCKETS = ["fail", "cancel"];
   }
 });
@@ -2283,7 +2314,7 @@ async function finishedWork({
 var git4, finishedBlock, finishInstructions;
 var init_finish = __esm({
   "cli/finish.js"() {
-    init_herdr();
+    init_host();
     init_worktree();
     init_pull_request_checks();
     git4 = (cwd, ...args) => run3("git", args, cwd);
@@ -2783,7 +2814,7 @@ async function main([command, ...args]) {
 var USAGE, EXIT_FAILED, EXIT_USAGE, Refusal, UsageError, SETTINGS, AUTH_CHECKS, MAX_SIMILAR_ISSUES, MIN_MATCHED_WORD_LENGTH, titleWords, trackerScopes, scopeRows, OPEN_GROUPS_TO_LOAD, COMMANDS, HELP_FLAGS;
 var init_main = __esm({
   "cli/main.js"() {
-    init_location();
+    init_repository();
     init_trackers();
     init_setting();
     init_linear();
@@ -2959,9 +2990,8 @@ if (!nodeModule.registerHooks) {
   const { relaunchWithNewerNode: relaunchWithNewerNode2 } = await Promise.resolve().then(() => (init_relaunch(), relaunch_exports));
   process.exit(relaunchWithNewerNode2(fileURLToPath(import.meta.url), process.argv.slice(2)));
 }
-var herdrShim = new URL("../cli/herdr.js", import.meta.url).href;
-nodeModule.registerHooks({
-  resolve: (specifier, context2, nextResolve) => specifier === "herdr" ? { url: herdrShim, shortCircuit: true } : nextResolve(specifier, context2)
-});
+var { setHost: setHost2 } = await Promise.resolve().then(() => (init_host(), host_exports));
+var { nodeHost: nodeHost2 } = await Promise.resolve().then(() => (init_node_host(), node_host_exports));
+setHost2(nodeHost2);
 var { main: main2 } = await Promise.resolve().then(() => (init_main(), main_exports));
 process.exitCode = await main2(process.argv.slice(2));

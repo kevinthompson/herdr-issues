@@ -6,7 +6,7 @@
 // (worktree-dialog.js). Edit swaps an open issue's body for a Markdown editor; Save,
 // Cmd-Enter or the issues.save key command writes it back to the tracker. Start and Continue open the
 // issue's worktree, running the repository's worktreeCommand when it has one (worktree-command.js), and Merge brings a
-// finished branch in main (merge.js) and removes its worktree. The panel closes a finished issue space, or offers
+// finished branch in main (core/merge.js) and removes its worktree. The panel closes a finished issue space, or offers
 // Close in its issue view, as the close setting says (finished-spaces.js), and each issue space's name carries a mark
 // for whether its session is working, waiting or done (space-marks.js), and each Claude terminal's tab on an issue's
 // branch is named after the issue (tab-names.js). Clicking a task-list
@@ -36,27 +36,19 @@ import {
   updates,
   appHome,
 } from "herdr";
-import { location, repositoryRoot, mainCheckout, initializeRepository } from "./location.js";
-import { trackerFor } from "./trackers/index.js";
-import { settingsPath } from "./trackers/setting.js";
 import {
-  panelSettingsPath,
-  pollSettings,
-  nameSettings,
-  updateSettings,
-  DEFAULT_POLL_SECONDS,
-  DEFAULT_UPDATE_CHECK_HOURS,
-} from "./panel-settings.js";
-import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./update.js";
-import { updateFooter } from "./update-footer.js";
-import { findScope, linearKeyPath } from "./trackers/linear.js";
-import { forgetLookups } from "./lookups.js";
-import { publishScope, publishOpenIssue, changedStampPath } from "./shared-context.js";
-import { configFolder } from "./config-folder.js";
-import { listedScopeName, headerTitleText, listsProject } from "./listed-scope.js";
-import { listFilters } from "./filters.js";
-import { filterRow, ROW_PADDING_X_PX } from "./filter-row.js";
-import {
+  repositoryRoot,
+  mainCheckout,
+  initializeRepository,
+  trackerFor,
+  settingsPath,
+  findScope,
+  linearKeyPath,
+  forgetLookups,
+  publishScope,
+  publishOpenIssue,
+  changedStampPath,
+  configFolder,
   groupIssues,
   groupCountText,
   holdsNoIssues,
@@ -71,7 +63,29 @@ import {
   waitingIssues,
   slaStatus,
   dueStatus,
-} from "./issue.js";
+  repositoryState,
+  deleteMergedBranches,
+  isLinkedWorktree,
+  canOfferMerge,
+  MergedWithProblems,
+  mergeIssue,
+  MergeRefusal,
+} from "./core.js";
+import { location } from "./location.js";
+import { worktreeFor, worktreeSpace } from "./worktree.js";
+import {
+  panelSettingsPath,
+  pollSettings,
+  nameSettings,
+  updateSettings,
+  DEFAULT_POLL_SECONDS,
+  DEFAULT_UPDATE_CHECK_HOURS,
+} from "./panel-settings.js";
+import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./update.js";
+import { updateFooter } from "./update-footer.js";
+import { listedScopeName, headerTitleText, listsProject } from "./listed-scope.js";
+import { listFilters } from "./filters.js";
+import { filterRow, ROW_PADDING_X_PX } from "./filter-row.js";
 import {
   issueDetail,
   issueLinks,
@@ -94,7 +108,6 @@ import {
   selectedScope,
   selectedLabel,
 } from "./menu.js";
-import { worktreeFor, repositoryState, deleteMergedBranches, worktreeSpace, isLinkedWorktree } from "./worktree.js";
 import { toggleTask } from "./tasks.js";
 import { linkTarget, codeSpanPaths, linkCodeSpanFiles } from "./links.js";
 import { isTextFile, openInEditor, prefetchEditor } from "./editor.js";
@@ -119,7 +132,6 @@ import { openIssueSpace, ISSUES_WORKTREE_TIMEOUT_MS } from "./issue-space.js";
 import { openBehindArgs } from "./open-behind.js";
 import { stillWaitingForSpace } from "./opening-wait.js";
 import { Openings } from "./openings.js";
-import { canOfferMerge, MergedWithProblems, mergeIssue, MergeRefusal } from "./merge.js";
 import { SpaceIssues, spaceMarkRenames } from "./space-marks.js";
 import { BranchIssues, tabNameRenames } from "./tab-names.js";
 import { FinishedSpaces } from "./finished-spaces.js";
@@ -127,13 +139,13 @@ import { groupSpacing } from "./group-spacing.js";
 import { idLine, detailLines } from "./row-lines.js";
 
 /** @import { Context, AsyncContext, Color } from "gpui-kit" */
-/** @import { Issue, Tracker, Project, PullRequest } from "./trackers/index.js" */
-/** @import { ListedGroup as Group } from "./issue.js" */
+/** @import { Issue, Tracker, Project, PullRequest } from "./core.js" */
+/** @import { ListedGroup as Group } from "./core.js" */
 /** @import { Theme } from "./menu.js" */
 /** @typedef {ReturnType<typeof location>} Where */
 /** @typedef {Awaited<ReturnType<typeof repositoryState>>} Repository */
 /** @typedef {ReturnType<typeof fieldEdits>[string]} FieldEdit */
-/** @import { SetupProblem } from "./trackers/problems.js" */
+/** @import { SetupProblem } from "./core.js" */
 /** @import { TrackerSetup } from "./setup.js" */
 /**
  * @typedef {object} Shown
@@ -1538,7 +1550,7 @@ export default class Issues extends View {
     cx.notify();
   }
 
-  /** @param {import("./issue.js").Group} group */
+  /** @param {import("./core.js").Group} group */
   isExpanded(group) {
     return isSectionOpen(this.scopeKey, group);
   }
@@ -1629,7 +1641,7 @@ export default class Issues extends View {
       .child(div().whitespace_normal().child(issue.title))
       .when(Boolean(project), (e) =>
         e.child(
-          projectName(/** @type {import("./trackers/index.js").IssueProject} */ (project))
+          projectName(/** @type {import("./core.js").IssueProject} */ (project))
             .text_size(11)
             .text_color(t.dim),
         ),

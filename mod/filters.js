@@ -3,7 +3,7 @@
 // listed issues carry, when they carry any. Each is { id, heading, shown, menu, options, selected }: menu
 // "scope" opens openScopeMenu with options as scopes, and menu "label" opens openLabelMenu with options as
 // label names (menu.js).
-/** @import { TrackerScope } from "./trackers/index.js" */
+/** @import { TrackerScope } from "./core.js" */
 
 /**
  * @param {{ scopes?: TrackerScope[], scope?: TrackerScope, project?: TrackerScope, milestone?: TrackerScope }} listing
