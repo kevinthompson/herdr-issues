@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -75,6 +76,36 @@ test("setup installs the mod, the CLI and the keys without claude, and warns tha
     /^== Summary\n {2}\[done\] Installed the Issues mod, the issues command and the mod's keys\n {2}\[skip\] Skipped the Claude plugin, since claude is not installed\n/m,
   );
   assert.match(result.stdout, /^ {2}\[todo\] Add .*\/\.local\/bin to PATH$/m);
+});
+
+test("setup installs the CLI and the plugin without herdr-app, and says it skipped the mod", (t) => {
+  const folder = temporaryFolder(t);
+  const checkout = createCheckout(join(folder, "clone"));
+  const home = join(folder, "home");
+  const appHome = join(home, ".config/herdr-app");
+  const bin = binWithoutClaude(folder);
+  rmSync(join(bin, "herdr-app"));
+  const log = join(folder, "claude.log");
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *--json) echo '[]' ;; esac\n`, {
+    mode: 0o755,
+  });
+
+  const result = spawnSync(join(checkout, "setup"), {
+    encoding: "utf8",
+    input: "",
+    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [bin, "/usr/bin", "/bin"].join(":") },
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(appHome), false);
+  assert.equal(readlinkSync(join(home, ".local/bin/issues")), join(checkout, "bin/issues"));
+  assert.match(readFileSync(log, "utf8"), /plugin install issues@herdr-issues\n/);
+  assert.match(result.stderr, /herdr-app is not installed, so setup skips the Issues mod, its keys and its layout/);
+  assert.doesNotMatch(result.stdout, /^== (Mod and CLI|Keys|Layout)$/m);
+  assert.match(
+    result.stdout,
+    /^== Summary\n {2}\[done\] Installed the issues command and the Claude plugin\n {2}\[skip\] Skipped the Issues mod, its keys and its layout, since Herdr is not installed\n/m,
+  );
 });
 
 test("setup prints no escape sequences when its output isn't a terminal", (t) => {

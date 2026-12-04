@@ -1,7 +1,8 @@
 #!/bin/bash
 # Usage: ./setup
 #
-# Installs this repository's Herdr issues mod and, when Claude Code is installed, its Claude Code plugin:
+# Installs this repository's issues CLI, its Claude Code plugin when Claude Code is installed, and its Herdr issues
+# mod when Herdr is installed; without herdr-app it skips the mod, its keys and its layout, and says so:
 #   - runs `npm ci` for the development dependencies, which also installs the pre-commit hook, unless
 #     SKIP_DEV_DEPENDENCIES is set, as the README's install sets it
 #   - links the mod folder (mod/) to $HERDR_APP_HOME/mods/issues (default ~/.config/herdr-app/mods/issues),
@@ -23,8 +24,9 @@
 # It prints each of these as a step through scripts/terminal-output.sh, ending with a summary of what it installed,
 # what it skipped and what is left for the person to do.
 #
-# Needs herdr-app, git and node 22.15 or later, which it offers to install with devbox or Homebrew. Claude Code
-# (claude) is needed only for the issues:* skills and hooks, and gh only for repositories tracked in GitHub Issues.
+# Needs git and node 22.15 or later, which it offers to install with devbox or Homebrew. Herdr (herdr-app) is needed
+# only for the mod, Claude Code (claude) only for the issues:* skills and hooks, and gh only for repositories tracked
+# in GitHub Issues.
 
 set -euo pipefail
 
@@ -48,14 +50,12 @@ to_do=()
 
 step "Requirements"
 
-missing=()
-for command in herdr-app git; do
-  command -v "$command" >/dev/null || missing+=("$command")
-done
-if ((${#missing[@]})); then
-  error_line "Missing required commands: ${missing[*]}"
+if ! command -v git >/dev/null; then
+  error_line "Missing required commands: git"
   exit 1
 fi
+herdr_installed=""
+command -v herdr-app >/dev/null && herdr_installed=1
 
 # bin/issues calls module.registerHooks, which Node added in 22.15.
 minimum_node_version=22.15
@@ -162,7 +162,13 @@ require_node() {
 }
 require_node
 
-found=(herdr-app git "node $(node --version | sed 's/^v//')")
+found=(git "node $(node --version | sed 's/^v//')")
+if [[ -n $herdr_installed ]]; then
+  found=(herdr-app "${found[@]}")
+else
+  warning_line "herdr-app is not installed, so setup skips the Issues mod, its keys and its layout; install Herdr (https://herdr.dev) and run setup again to add the Issues panel."
+  skipped+=("the Issues mod, its keys and its layout, since Herdr is not installed")
+fi
 if command -v gh >/dev/null; then
   found+=(gh)
 else
@@ -244,7 +250,9 @@ plugin_enabled() {
 
 install_plugin() {
   if ! command -v claude >/dev/null; then
-    warning_line "claude is not installed, so the Claude plugin with the issues:* skills and hooks was skipped; install Claude Code and run setup again to add it. Without it, the Issues panel still lists issues, but Claude Code sessions can't work them with skills such as /issues:work. Claude Code installs with: curl -fsSL https://claude.ai/install.sh | bash"
+    local without_plugin="Without it, the Issues panel still lists issues, but Claude Code sessions can't work them with skills such as /issues:work."
+    [[ -n $herdr_installed ]] || without_plugin="Without it, only the issues command is installed."
+    warning_line "claude is not installed, so the Claude plugin with the issues:* skills and hooks was skipped; install Claude Code and run setup again to add it. $without_plugin Claude Code installs with: curl -fsSL https://claude.ai/install.sh | bash"
     skipped+=("the Claude plugin, since claude is not installed")
     return
   fi
@@ -502,13 +510,21 @@ print_summary() {
 }
 
 install_dev_dependencies
-step "Mod and CLI"
-link_mod
+if [[ -n $herdr_installed ]]; then
+  step "Mod and CLI"
+  link_mod
+else
+  step "CLI"
+fi
 link_cli
-step "Keys"
-merge_keys
+if [[ -n $herdr_installed ]]; then
+  step "Keys"
+  merge_keys
+fi
 step "Claude plugin"
 install_plugin
-step "Layout"
-add_panel_to_layout
+if [[ -n $herdr_installed ]]; then
+  step "Layout"
+  add_panel_to_layout
+fi
 print_summary
