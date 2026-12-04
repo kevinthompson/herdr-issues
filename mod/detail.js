@@ -2,7 +2,7 @@
 // (section.js) that scroll together. Properties is a card of its status and, beneath it, its priority (each a
 // dropdown on its own line, lined up with the rows below) above its other details, among them its labels (with a
 // dropdown that adds and removes them) and its branch, which copies when clicked. Description is its Markdown body, which Edit swaps for an editor. Merge shows when the
-// issue's finished branch can merge into main from here (core/merge.js), and Close when the panel offers to close the
+// issue's finished branch can merge into main from here (issues-cli's core/merge.js), and Close when the panel offers to close the
 // issue's finished space (finished-spaces.js).
 // Task-list items in the body are checkboxes that check off in place. A Linear or GitHub issue's comments follow
 // the body, read-only, each a card headed by its author's avatar, name and date, and hide while it is edited.

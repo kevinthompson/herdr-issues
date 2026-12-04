@@ -6,142 +6,38 @@ A repository with no entry in `issues.json` shows a setup view in the panel: cho
 
 Once a repository has a tracker, the gear in the panel's header opens its settings. The **Settings** row under its header chooses the scope, as the **Label** row chooses the list's label: **Repository** edits the repository's settings, and **Global** edits the settings that apply to every repository without its own: `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge` at the top level of `issues.json`, and [the panel's own settings](#the-panels-settings) `close`, `worktreeCommand`, `spaceName`, `pollSeconds` and `updateCheckHours`. Each form keeps its unsaved changes while the other is shown, and Save writes only the shown one.
 
-For saved Linear views, a GitHub repository other than origin's, and the other `issues.json` options the panel doesn't offer, run this in a Claude Code session in the repository:
-
-```
-/issues:config
-```
-
-It asks which tracker to use, checks the credentials it needs, and saves the choice in `~/.config/issues/issues.json`, where the panel saves its choice too, keyed by the repository's main checkout so its worktrees share it. You can also name the tracker directly: `/issues:config linear <team key>` or `/issues:config github [owner/name]`.
-
-## The `issues config` command
-
-The skill saves every setting through `issues config`, which you can run yourself in any of the repository's checkouts. It validates each value as the panel does, keeps every other repository's settings, and refuses, changing nothing, a value `issues.json` doesn't take. `issues config --help` describes each command.
-
-```sh
-issues config show [--json]                 # each setting, and whether it's the repository's own, the top level's or the default
-issues config tracker linear <team>         # or: github [<owner/name>], or: beads
-issues config set <key> <value> [--all]     # approval, onApproval, waitForChecks, pushAfterMerge, worktreeSetup or worktreeFolder
-issues config clear <key> [--all]
-issues config views [--json]                # a Linear repository's saved views
-issues config view add <name> <url>
-issues config view remove <name>
-```
-
-`set` and `clear` change the repository's entry, which needs a tracker first; `--all` changes the top level instead, for every repository without its own value. `worktreeSetup` is set per repository only.
+The panel saves the tracker and approval settings in `~/.config/issues/issues.json`, the settings file of the [issues CLI](https://github.com/kevinthompson/issues-cli), which the panel bundles and shares with the CLI and the Claude plugin. For saved Linear views, a GitHub repository other than origin's, and the other `issues.json` settings the panel doesn't offer, use the CLI's [`issues config`](https://github.com/kevinthompson/issues-cli#the-issues-config-command) command, or `/issues:config` from the [Claude plugin](https://github.com/kevinthompson/claude-marketplace).
 
 ## Credentials
 
 Each tracker needs:
 
-- **Linear**: a personal API key, created in Linear under Settings → Account → Security & access ([linear.app/settings/account/security](https://linear.app/settings/account/security)). Choosing Linear in the panel's setup view without a key shows a field for it, with a link to that page: paste the key and choose **Save key**. The panel checks the key with Linear, saves it as `"apiKey"` in `~/.config/issues/linear.json`, readable only by you and keeping the file's other fields, and moves on to choosing the team. A repository whose key goes missing or stops working shows the same field. The panel never shows the key again once it's saved. An earlier version kept `linear.json` in `~/.config/herdr-app`; the first time the panel or the `issues` command reads the key and finds the file only there, it moves it to `~/.config/issues`, still readable only by you. A key an earlier version saved in the macOS Keychain moves to `linear.json` the same way, and the Keychain item goes away.
+- **Linear**: a personal API key, created in Linear under Settings → Account → Security & access ([linear.app/settings/account/security](https://linear.app/settings/account/security)). Choosing Linear in the panel's setup view without a key shows a field for it, with a link to that page: paste the key and choose **Save key**. The panel checks the key with Linear, saves it as `"apiKey"` in `~/.config/issues/linear.json`, readable only by you and keeping the file's other fields, and moves on to choosing the team. A repository whose key goes missing or stops working shows the same field. The panel never shows the key again once it's saved.
 
   To save the key yourself instead, add it to that file, `{ "apiKey": "lin_api_…" }`, or set `LINEAR_API_KEY` in your shell profile; the panel reads the variable from your login shell when Herdr was started from the Dock, and a key in the file takes precedence over it. If a dotfiles repository tracks `~/.config/issues/`, add `linear.json` to its `.gitignore` so it never commits the key.
-
-  The Claude skills reach Linear through its MCP server instead, so add that to Claude Code as well, for every project:
-
-  ```sh
-  claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp
-  ```
-
-  Then run `/mcp` in a Claude Code session, choose `linear` and sign in. A Linear connection on your Claude account at claude.ai works too.
 
 - **GitHub**: a signed-in GitHub CLI (`gh auth login`).
 - **Beads**: no credentials, but the `bd` CLI (`brew install beads`) and a database made with `bd init` in the repository's main checkout.
 
-## The `issues.json` entry
+## The issues CLI's settings
 
-`~/.config/issues/issues.json` holds one entry per repository under `repos`, keyed by the path of the repository's main checkout, with `~` for your home folder. The file holds no secrets; Linear's API key stays in `linear.json` beside it. An earlier version kept `issues.json` in `~/.config/herdr-app`; the first time the panel or the `issues` command reads the settings and finds the file only there, it moves it to `~/.config/issues`.
-
-```json
-{
-  "repos": {
-    "~/Code/web": { "tracker": "linear", "team": "WEB" },
-    "~/Code/herdr-issues": { "tracker": "github" }
-  }
-}
-```
-
-The examples below show one entry each.
+`~/.config/issues/issues.json` holds one entry per repository, keyed by its main checkout, and belongs to the issues CLI, whose [Configuration](https://github.com/kevinthompson/issues-cli#configuration) section describes every setting. The panel watches the file, so it shows a change without a restart. This section says what the panel does with each.
 
 ### `tracker`
 
-`linear`, `github` or `beads`. A `linear` entry also needs `team`, the Linear team's key, and can list saved views as extra lists in [`views`](#views). A `github` entry can name a repository other than origin's in `repo`, as `owner/name`.
-
-`beads` lists the issues in the repository's own [Beads](https://github.com/steveyegge/beads) database, which `bd init` makes in the main checkout's `.beads/` folder; every worktree shares it. Choose it in the panel's setup view or with `/issues:config`, which check that `bd` is installed and offer to make the database when the main checkout has none, keeping it out of git and starting its issue IDs with the initials of the checkout's folder name, such as `ae-` for `astro-escape`. Its entry names no team or repository:
-
-```json
-"~/Code/notes": { "tracker": "beads" }
-```
-
-Beads keeps its database out of git, so changing an issue's status, priority or body, or starting it, never makes a commit. Its statuses show as todo (`open` and `blocked`), in progress, backlog (`deferred`) and done (`closed`), plus in review (`in_review`) when the database adds that custom status with `bd config set status.custom "in_review:frozen"`, and its priorities P0 to P4 as Urgent, High, Medium, Low and None.
+The panel lists the issues of the tracker the entry names: a Linear team, GitHub Issues or a local Beads database. Choosing Beads in the setup view checks that `bd` is installed and offers to make the database when the main checkout has none, keeping it out of git and starting its issue IDs with the initials of the checkout's folder name, such as `ae-` for `astro-escape`.
 
 ### `views`
 
-A Linear repository's entry can list saved Linear views, which the panel offers in its list dropdown under the team's name, beside the team's triage queue and other issues. `views` maps each view's name, the label the dropdown shows, to the view's URL:
-
-```json
-"~/Code/web": {
-  "tracker": "linear",
-  "team": "WEB",
-  "views": {
-    "Checkout bugs": "https://linear.app/acme/view/checkout-bugs-a8875271fcf5"
-  }
-}
-```
-
-To find a view's URL, open the view in Linear, from **Views** in the sidebar or the team's views, and copy its link from the browser's address bar. The name doesn't have to match the view's name in Linear.
-
-There are three ways to add one:
-
-- **With the command**: run `issues config view add <name> <url>` in the repository. `issues config view remove <name>` removes a view, and `issues config views` lists them.
-- **With Claude**: in a Claude Code session in the repository, run `/issues:config view <name> <url>`, or `/issues:config view <url>` to have Claude read the view's name from Linear, or ask in plain words, such as "add this Linear view to the issues panel: <url>". `/issues:config view clear <name>` removes a view, and `/issues:config views` lists them.
-- **By hand**: add the name and URL to the entry's `views` in `~/.config/issues/issues.json`.
-
-The panel watches `issues.json`, so it shows the change without a restart. Only Linear entries have views.
+A Linear entry's saved views appear in the panel's list dropdown under the team's name, beside the team's triage queue and other issues, labeled with each view's name in `views`. Add one with `issues config view add <name> <url>`, with `/issues:config view <url>` in Claude, or by hand.
 
 ### `approval`, `onApproval` and `waitForChecks`
 
-These settings say how an issue's branch is approved and reaches main. An issue is done once its branch is in main, whichever you choose.
+These settings say how an issue's branch is approved and reaches main, and with them whether an issue's work is finished. The panel's setup view asks for them when it sets up a repository's tracker, proposing the current values or the defaults, and its settings view asks about `waitForChecks` only for a pull request and `pushAfterMerge` only for a merge. A branch pushed with an open pull request counts as safe to remove whenever `onApproval` is `pull-request`.
 
-- `approval`: `ask` (the default) has the session summarize its commits and changed files and wait for your approval before it merges or opens a pull request; `auto` goes straight on once the work is verified.
-- `onApproval`: how the branch reaches main once approved. `merge` merges it into main on this computer; `pull-request` pushes it and opens a pull request. Without the setting, it's `pull-request` when the repository's origin is on GitHub, else `merge`.
-- `waitForChecks`: with `onApproval: "pull-request"`, `true` keeps the session until the pull request's checks pass, fixing failures its branch caused; `false` (the default) hands off as soon as the pull request is open.
-- `pushAfterMerge`: with `onApproval: "merge"`, `true` pushes main to the remote it tracks after each merge; `false` (the default) leaves main on this computer for you to push. When the push fails, the merge and the issue's done status stay, and the error says why main couldn't be pushed.
+### `worktreeSetup` and `worktreeFolder`
 
-A branch pushed with an open pull request counts as safe to remove whenever `onApproval` is `pull-request`.
-
-```json
-"~/Code/herdr-issues": { "tracker": "github", "approval": "ask", "onApproval": "pull-request", "waitForChecks": true }
-```
-
-Each can also go at the top level of `issues.json`, for every repository; a repository's own value wins, and the default applies without either.
-
-The retired `merge` and `complete` settings still work where these aren't set: `merge: "auto"` means `approval: "auto"` and `onApproval: "merge"`; `"review"` means `"ask"` and `"merge"`; `"pull-request"` means `onApproval: "pull-request"`, with `approval` at its default. `complete: "pull-request-passing"` means `waitForChecks: true`, and its other values `false`. Saving any of the new settings from the panel or `/issues:config` removes `merge` and `complete` there.
-
-The panel's setup view asks for these when it sets up a repository's tracker, proposing the current values or the defaults, and its settings view asks about `waitForChecks` only for a pull request and `pushAfterMerge` only for a merge. To show, change or clear them later, run `/issues:config` in Claude, or [`issues config`](#the-issues-config-command) yourself. `issues setting approval`, `issues setting onApproval`, `issues setting waitForChecks` and `issues setting pushAfterMerge` print a repository's settings, with their defaults applied.
-
-### `worktreeSetup`
-
-`worktreeSetup` is a command to run in each new worktree, such as one that installs the branch's dependencies. `issues worktree` runs it once, in a worktree it has just created, before the panel opens the worktree's space; it doesn't run again when it reuses a worktree. The command runs through your login shell (`$SHELL -lc`), so it finds the tools on your profile's `PATH` even when the Herdr app starts it, and its output is printed to stderr. When it fails, `issues worktree` says which command failed, keeps the worktree so you can finish setting it up by hand, and exits with an error, so the panel opens no space. For example, a Node app:
-
-```json
-"~/Code/web": { "tracker": "linear", "team": "WEB", "worktreeSetup": "npm install" }
-```
-
-A repository whose own git hook already sets up new worktrees leaves `worktreeSetup` unset.
-
-`issues worktree` copies nothing else into a new worktree. The command runs in the new worktree, and the main checkout is the first path `git worktree list` prints, so a script it runs can copy files git ignores from there, such as `.claude/settings.local.json`, or run `direnv allow`.
-
-### `worktreeFolder`
-
-`worktreeFolder` is the folder `issues worktree` puts new worktrees under, each at `<worktreeFolder>/<repository>/<branch>`, written with `~` for your home folder. Empty uses `~/.local/share/issues/worktrees`. Set it at the top level of `issues.json` for every repository, or in an entry for one repository, which overrides the top level's:
-
-```json
-{ "worktreeFolder": "~/worktrees" }
-```
-
-A branch that already has a worktree keeps using it wherever it is, so changing `worktreeFolder` moves no existing worktree. `issues setting worktreeFolder` prints the folder that applies.
+Start and Continue open an issue's worktree with the copy of `issues worktree` the panel bundles, so a new worktree goes under `worktreeFolder` and runs `worktreeSetup` before the panel opens its space. When `worktreeSetup` fails, the worktree stays for you to finish setting up by hand, and the panel opens no space and shows the error.
 
 ## The panel's settings
 

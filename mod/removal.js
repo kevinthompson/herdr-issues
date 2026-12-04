@@ -2,7 +2,7 @@
 // undefined while it runs, { error } when it couldn't run, or its answer:
 // - dirty: whether the checkout has uncommitted changes;
 // - submodules: the names of its submodules with commits pushed nowhere;
-// - branch: branchState's answer (core/worktree.js), null when no branch is checked out;
+// - branch: branchState's answer (issues-cli's core/worktree.js), null when no branch is checked out;
 // - warning: work outside the checkout that removing it would leave behind, or none.
 // Every space gets every check: a space marked done may have handed off before its branch was merged, so that mark
 // says nothing about whether the checkout is safe to remove.

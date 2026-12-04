@@ -1,5 +1,5 @@
 // The settings only the panel uses, in ~/.config/herdr-app/issues-panel.json, which the issues CLI and the Claude
-// plugin never read. Like issues.json (core/trackers/setting.js), repositories are keyed by their main checkout's path,
+// plugin never read. Like issues.json (issues-cli's core/trackers/setting.js), repositories are keyed by their main checkout's path,
 // ~ for the home folder:
 // { "pollSeconds": 120,                       how often every panel polls its tracker
 //   "updateCheckHours": 6,                    how often the panel checks for its own update

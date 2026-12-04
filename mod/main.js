@@ -6,7 +6,7 @@
 // (worktree-dialog.js). Edit swaps an open issue's body for a Markdown editor; Save,
 // Cmd-Enter or the issues.save key command writes it back to the tracker. Start and Continue open the
 // issue's worktree, running the repository's worktreeCommand when it has one (worktree-command.js), and Merge brings a
-// finished branch in main (core/merge.js) and removes its worktree. The panel closes a finished issue space, or offers
+// finished branch in main (issues-cli's core/merge.js) and removes its worktree. The panel closes a finished issue space, or offers
 // Close in its issue view, as the close setting says (finished-spaces.js), and each issue space's name carries a mark
 // for whether its session is working, waiting or done (space-marks.js), and each Claude terminal's tab on an issue's
 // branch is named after the issue (tab-names.js). Clicking a task-list
