@@ -26,8 +26,9 @@ Running it again is safe, and is how plugin changes are installed. A person who 
 
 ## Checks before committing
 
-- A commit runs `scripts/pre-commit`, which `npm install` and `./setup` install as the git hook through simple-git-hooks. It runs lint-staged (`lint-staged.config.js`) on the staged files: ESLint and Prettier on JavaScript, Prettier on JSON and Markdown, the type check once when any `mod/` JavaScript is staged, and `scripts/check-shell` (`bash -n`, plus `shellcheck` when installed) on the shell scripts. A failing check refuses the commit. Herdr worktrees start without `node_modules/`, so the hook runs `npm ci` first.
-- `npm run check` runs the format check, lint, type check, tests and shell checks over the whole repository.
+- A commit runs `scripts/pre-commit`, which `npm install` and `./setup` install as the git hook through simple-git-hooks. It runs lint-staged (`lint-staged.config.js`) on the staged files: ESLint and Prettier on JavaScript, Prettier on JSON and Markdown, the type check once when any `mod/` JavaScript is staged, the plugin's CLI bundle check when `bin/issues`, `cli/`, `mod/` or the bundle is staged, and `scripts/check-shell` (`bash -n`, plus `shellcheck` when installed) on the shell scripts. A failing check refuses the commit. Herdr worktrees start without `node_modules/`, so the hook runs `npm ci` first.
+- `npm run check` runs the format check, lint, type check, bundle check, tests and shell checks over the whole repository.
+- `claude-plugin/bin/issues` is the CLI bundled into one file, which the plugin puts on the PATH of Claude sessions that don't have setup's `issues`. Run `npm run build:plugin-cli` and commit its output with any change to `bin/issues`, `cli/` or the `mod/` modules the CLI imports, and after updating esbuild; the bundle check refuses a commit whose bundle differs from a fresh build.
 - `herdr-app check ~/.config/herdr-app/mods/issues` loads the installed mod once and reports what is wrong. In a worktree, check the worktree's mod folder: `herdr-app check "$PWD/mod"`.
 
 ## Verifying a UI change
