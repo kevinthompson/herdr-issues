@@ -2,15 +2,26 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRepository, temporaryFolder } from "./support/repository.js";
+import { fileKey } from "../mod/file-key.js";
 
 const hook = (name) => fileURLToPath(new URL(`../claude-plugin/hooks/${name}`, import.meta.url));
 
+// The repository's own `issues` comes first on the PATH, as the plugin's bin/ does in a session.
+const issuesFolder = fileURLToPath(new URL("../bin", import.meta.url));
+const withIssues = [issuesFolder, process.env.PATH].join(delimiter);
+// Only node, which runs the hooks, and git; no `issues`.
+const withoutIssues = [dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter);
+
 const runHook = (name, input, env = {}) =>
-  spawnSync(hook(name), { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, ...env } });
+  spawnSync(hook(name), {
+    input: JSON.stringify(input),
+    encoding: "utf8",
+    env: { ...process.env, PATH: withIssues, ...env },
+  });
 
 const contextFolder = join(homedir(), ".config/issues");
 const changedStamp = join(contextFolder, "changed");
@@ -21,7 +32,7 @@ const emptyContext = (t) => {
   t.after(() => rmSync(contextFolder, { recursive: true, force: true }));
 };
 
-const runChangedHook = (input) => runHook("issues-changed.mjs", input);
+const runChangedHook = (input, env) => runHook("issues-changed.mjs", input, env);
 
 test("the changed hook leaves the stamp alone after a gh command that changes no issue", (t) => {
   emptyContext(t);
@@ -74,7 +85,7 @@ for (const [change, tool_input] of [
 
 const publishScope = (published) => {
   mkdirSync(join(contextFolder, "scope"), { recursive: true });
-  writeFileSync(join(contextFolder, "scope/a.json"), JSON.stringify(published));
+  writeFileSync(join(contextFolder, `scope/${fileKey(published.repo)}.json`), JSON.stringify(published));
 };
 
 const publishOpenIssue = (open) => writeFileSync(join(contextFolder, "open.json"), JSON.stringify(open));
@@ -84,7 +95,8 @@ const scopeSession = (t) => {
   const folder = temporaryFolder(t);
   const repository = createRepository(folder);
   const env = { HC_TERMINAL_ID: "", TMPDIR: join(folder, "tmp") };
-  const prompt = () => runHook("issues-scope.mjs", { session_id: "session-1", cwd: repository }, env).stdout;
+  const prompt = (extraEnv = {}) =>
+    runHook("issues-scope.mjs", { session_id: "session-1", cwd: repository }, { ...env, ...extraEnv }).stdout;
   return { repository, prompt };
 };
 
@@ -160,4 +172,24 @@ test("the scope hook stays quiet in a checkout the context doesn't name", (t) =>
   publishOpenIssue({ root: "/elsewhere", id: "#7", title: "Fix it", link: null });
 
   assert.equal(prompt(), "");
+});
+
+test("the changed hook does nothing without `issues` on the PATH", (t) => {
+  emptyContext(t);
+
+  const { status } = runChangedHook(
+    { tool_name: "Bash", tool_input: { command: "gh issue close 12" } },
+    { PATH: withoutIssues },
+  );
+
+  assert.equal(status, 0);
+  assert.equal(existsSync(changedStamp), false);
+});
+
+test("the scope hook stays quiet without `issues` on the PATH", (t) => {
+  const { repository, prompt } = scopeSession(t);
+  publishScope({ repo: repository, tracker: "github", team: null, scope: { id: "all", kind: "all" } });
+  publishOpenIssue({ root: repository, id: "#7", title: "Fix it", link: null });
+
+  assert.equal(prompt({ PATH: withoutIssues }), "");
 });

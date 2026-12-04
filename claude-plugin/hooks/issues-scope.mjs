@@ -1,28 +1,22 @@
 #!/usr/bin/env node
-// UserPromptSubmit hook: tells Claude which issues an issues panel lists for the session's repository, as
-// the panel publishes them in the shared context folder's scope/ (~/.config/issues/scope), and which issue
-// it has open in the session's checkout, as it publishes it in open.json. Each file's source names its
-// publisher, such as a panel in a terminal app. It speaks only when one of them differs from what it last
-// told this session.
+// UserPromptSubmit hook: tells Claude which issues an issues panel lists for the session's repository, and which
+// issue it has open in the session's checkout, as `issues published` prints them from what the panel published.
+// Each names its publisher, such as a panel in a terminal app. It speaks only when one of them differs from what
+// it last told this session, and stays silent when `issues` isn't on the PATH or prints nothing for the folder.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const DEFAULT_SOURCE = "the issues panel";
 
-const readJson = (path) => {
+// What is published for the checkout holding the folder, or null without `issues` or outside a repository.
+const published = (cwd) => {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
-};
-
-const git = (cwd, ...args) => {
-  try {
-    return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return JSON.parse(
+      execFileSync("issues", ["published"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+    );
   } catch {
     return null;
   }
@@ -61,22 +55,6 @@ function scopeText(published) {
   );
 }
 
-function publishedScope(scopeFolder, repo) {
-  let files;
-  try {
-    files = readdirSync(scopeFolder)
-      .filter((file) => file.endsWith(".json"))
-      .sort();
-  } catch {
-    return "";
-  }
-  for (const file of files) {
-    const published = readJson(join(scopeFolder, file));
-    if (published?.repo === repo && published.scope) return scopeText(published);
-  }
-  return "";
-}
-
 function openIssueText(open, checkout) {
   if (open?.root !== checkout) return "";
   return (
@@ -110,14 +88,10 @@ function main() {
   const { session_id: session, cwd } = input ?? {};
   if (!session || !cwd) return;
 
-  const common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
-  const checkout = common && git(cwd, "rev-parse", "--show-toplevel");
-  if (!checkout) return;
-  const repo = dirname(common);
-  const contextFolder = join(homedir(), ".config/issues");
-
-  const scope = publishedScope(join(contextFolder, "scope"), repo);
-  const open = readJson(join(contextFolder, "open.json"));
+  const context = published(cwd);
+  if (!context) return;
+  const { checkout, open } = context;
+  const scope = context.scope ? scopeText(context.scope) : "";
   const openIssue = openIssueText(open, checkout);
 
   const stateFolder = join(process.env.TMPDIR || tmpdir(), "claude-issues-context");

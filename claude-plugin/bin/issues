@@ -59,7 +59,7 @@ var init_relaunch = __esm({
 // cli/herdr.js
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, utimes, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join as join2 } from "node:path";
 function refuseRemote(on) {
@@ -113,13 +113,6 @@ async function readLayout() {
     )
   );
   layout = { spaces: listing.spaces, panes: panes2 };
-}
-async function setShared() {
-  const stamp = join2(homedir(), ".config/issues/changed");
-  await mkdir(dirname(stamp), { recursive: true });
-  await writeFile(stamp, "", { flag: "a" });
-  const now = /* @__PURE__ */ new Date();
-  await utimes(stamp, now, now);
 }
 var DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, MAX_OUTPUT_BYTES, home, appHome, layout, spaces, panes;
 var init_herdr = __esm({
@@ -1636,14 +1629,104 @@ var init_worktree = __esm({
   }
 });
 
-// mod/changes.js
-var CHANGED_AT, announceIssueChange;
-var init_changes = __esm({
-  "mod/changes.js"() {
+// mod/file-key.js
+function fileKey(text2) {
+  let hash = 2166136261;
+  for (let index = 0; index < text2.length; index++) hash = Math.imul(hash ^ text2.charCodeAt(index), 16777619) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+var init_file_key = __esm({
+  "mod/file-key.js"() {
+    "use strict";
+  }
+});
+
+// mod/shared-context.js
+function describe(tracker2, scopeId) {
+  const { scope, project, milestone } = findScope(tracker2.scopes, scopeId) ?? { scope: tracker2.scopes[0] };
+  const prefix = scope.id.match(/^(view|epic):/)?.[1];
+  const kind = milestone ? "milestone" : project ? "project" : prefix ?? scope.id;
+  return {
+    id: scope.id,
+    kind,
+    label: scope.label,
+    project: project ? { name: project.label, url: project.url } : null,
+    milestone: milestone ? { name: milestone.label } : null
+  };
+}
+async function readJson(path) {
+  try {
+    return JSON.parse(await readTextFile(path) ?? "null");
+  } catch {
+    return null;
+  }
+}
+async function publishScope(repo, tracker2, scopeId, source) {
+  if (!tracker2?.scopes) return false;
+  const text2 = JSON.stringify(
+    {
+      ...naming(source),
+      repo,
+      tracker: tracker2.kind,
+      team: tracker2.team ?? null,
+      scope: describe(tracker2, scopeId)
+    },
+    null,
+    2
+  );
+  const path = scopePath(repo), previous = await readTextFile(path).catch(
+    /** @returns {string | null} */
+    () => null
+  );
+  if (previous === text2) return true;
+  await exec("mkdir", ["-p", scopeFolder()]);
+  await writeTextFile(path, text2, previous);
+  return true;
+}
+async function publishOpenIssue(root, issue, source) {
+  const text2 = JSON.stringify(
+    root && issue ? { ...naming(source), root, id: issue.id, title: issue.title, link: issue.url ?? null } : { ...naming(source), root: null }
+  );
+  if (text2 === publishedOpenIssue) return;
+  publishedOpenIssue = text2;
+  const path = openIssuePath();
+  try {
+    const previous = await readTextFile(path).catch(
+      /** @returns {string | null} */
+      () => null
+    );
+    if (previous === text2) return;
+    await exec("mkdir", ["-p", configFolder()]);
+    await writeTextFile(path, text2, previous);
+  } catch (e) {
+    if (publishedOpenIssue === text2) publishedOpenIssue = void 0;
+    throw e;
+  }
+}
+async function readSharedContext(repo) {
+  const [scope, open] = await Promise.all([readJson(scopePath(repo)), readJson(openIssuePath())]);
+  return {
+    scope: scope?.repo === repo && scope.scope ? scope : null,
+    open: open && typeof open === "object" ? open : null
+  };
+}
+async function touchChangedStamp() {
+  await exec("mkdir", ["-p", configFolder()]);
+  await exec("touch", [changedStampPath()]);
+}
+var changedStampPath, scopeFolder, scopePath, openIssuePath, naming, publishedOpenIssue;
+var init_shared_context = __esm({
+  "mod/shared-context.js"() {
     "use strict";
     init_herdr();
-    CHANGED_AT = "issues.changedAt";
-    announceIssueChange = () => setShared(CHANGED_AT, Date.now());
+    init_config_folder();
+    init_file_key();
+    init_linear();
+    changedStampPath = () => `${configFolder()}/changed`;
+    scopeFolder = () => `${configFolder()}/scope`;
+    scopePath = (repo) => `${scopeFolder()}/${fileKey(repo)}.json`;
+    openIssuePath = () => `${configFolder()}/open.json`;
+    naming = (source) => source ? { source } : {};
   }
 });
 
@@ -1701,7 +1784,7 @@ async function checkMerge(issue, project) {
     throw uncleanMerge(branch2, main3, trialMerge.out.split("\n").slice(1).filter(Boolean), trialMerge.err);
   return main3;
 }
-async function mergeIssue(issue, tracker2, project) {
+async function mergeIssue(issue, tracker2, project, announceChange2 = touchChangedStamp) {
   const { branch: branch2 } = issue, { on } = project;
   const main3 = await checkMerge(issue, project);
   if (main3.switchFrom) {
@@ -1718,9 +1801,9 @@ async function mergeIssue(issue, tracker2, project) {
   }
   const needsVerifying = !(await git2(main3.path, ["diff", "--quiet", branch2, "HEAD"], on)).ok;
   if (needsVerifying) return { mainBranch: main3.branch, pushed: false, needsVerifying };
-  return { ...await markDoneAndPush(issue, tracker2, project, main3), needsVerifying };
+  return { ...await markDoneAndPush(issue, tracker2, project, main3, announceChange2), needsVerifying };
 }
-async function finishVerifiedMerge(issue, tracker2, project) {
+async function finishVerifiedMerge(issue, tracker2, project, announceChange2 = touchChangedStamp) {
   const { branch: branch2 } = issue, { on } = project;
   if (!branch2) throw new MergeRefusal(`${issue.id} has no branch.`);
   const [main3] = await checkouts(project.root, on);
@@ -1730,15 +1813,15 @@ async function finishVerifiedMerge(issue, tracker2, project) {
   }
   if (!(await git2(main3.path, ["merge-base", "--is-ancestor", `refs/heads/${branch2}`, main3.branch], on)).ok)
     throw new MergeRefusal(`${branch2} isn't merged into ${main3.branch} yet: merge it first.`);
-  return markDoneAndPush(issue, tracker2, project, main3);
+  return markDoneAndPush(issue, tracker2, project, main3, announceChange2);
 }
-async function markDoneAndPush(issue, tracker2, project, main3) {
+async function markDoneAndPush(issue, tracker2, project, main3, announceChange2) {
   const marking = await tracker2.update(issue, { status: "done" }).then(
     /** @returns {Error | null} */
     () => null,
     (error) => error
   );
-  await announceIssueChange();
+  await announceChange2();
   const { pushAfterMerge } = await approvalSettings(project);
   const pushProblem = pushAfterMerge ? await pushMain(main3, project.on) : null;
   const problems = [
@@ -1764,7 +1847,7 @@ var init_merge = __esm({
     init_herdr();
     init_worktree();
     init_setting();
-    init_changes();
+    init_shared_context();
     MergeRefusal = class extends Error {
     };
     MergedWithProblems = class extends Error {
@@ -1819,7 +1902,7 @@ var init_open_behind = __esm({
 
 // cli/worktree.js
 import { spawn } from "node:child_process";
-import { access, copyFile, mkdir as mkdir2, readFile as readFile2, rename as rename2, rmdir, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile as readFile2, rename as rename2, rmdir, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { rmdirSync } from "node:fs";
 import { basename, dirname as dirname2, join as join3 } from "node:path";
 async function git3(cwd, args) {
@@ -1925,7 +2008,7 @@ async function runWorktreeSetup(path, main3) {
 async function copyLocalClaudeSettings(path, main3) {
   const settings = join3(".claude", "settings.local.json");
   if (!await exists(join3(main3, settings))) return;
-  await mkdir2(join3(path, ".claude"), { recursive: true });
+  await mkdir(join3(path, ".claude"), { recursive: true });
   await copyFile(join3(main3, settings), join3(path, settings));
 }
 async function allowEnvrc(path, main3) {
@@ -1942,7 +2025,7 @@ async function allowEnvrc(path, main3) {
   if (allowed === 0) await exec("direnv", ["allow", path]);
 }
 async function withLock(lock, work) {
-  while (!await mkdir2(lock).then(
+  while (!await mkdir(lock).then(
     () => true,
     (error) => {
       if (error.code === "EEXIST") return false;
@@ -2164,7 +2247,7 @@ async function changeIssue(tracker2, id, change) {
   if (!tracker2.writable) throw new ChangeRefusal(`${tracker2.name} issues can't be changed here`);
   const issue = await tracker2.get(id);
   if (!issue) throw new ChangeRefusal(`${id}: not found`);
-  if (await change(issue) !== UNCHANGED) await announceIssueChange();
+  if (await change(issue) !== UNCHANGED) await touchChangedStamp();
   return issue;
 }
 async function setIssueStatus(tracker2, id, status2) {
@@ -2204,7 +2287,7 @@ async function checkIssueItems(tracker2, id, { keepUnchecked = [] } = {}) {
 var ChangeRefusal, MissingItemRefusal, UNCHANGED, startIssue, bodyHash, UNCHECKED_ITEM, changeIssueLabels;
 var init_change = __esm({
   "cli/change.js"() {
-    init_changes();
+    init_shared_context();
     ChangeRefusal = class extends Error {
     };
     MissingItemRefusal = class extends ChangeRefusal {
@@ -2358,7 +2441,7 @@ async function auth([kind, ...rest]) {
 }
 function similarIssues(issues, searchWords) {
   const wanted = titleWords(searchWords.join(" "));
-  return issues.map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length })).filter(({ shared: shared2 }) => shared2 > 0).sort((a, b) => b.shared - a.shared).slice(0, MAX_SIMILAR_ISSUES).map(({ issue: { id, title, status: status2 } }) => ({ id, title, status: status2 }));
+  return issues.map((issue) => ({ issue, shared: [...titleWords(issue.title)].filter((word) => wanted.has(word)).length })).filter(({ shared }) => shared > 0).sort((a, b) => b.shared - a.shared).slice(0, MAX_SIMILAR_ISSUES).map(({ issue: { id, title, status: status2 } }) => ({ id, title, status: status2 }));
 }
 async function context(searchWords) {
   const tracker2 = await currentTracker();
@@ -2388,6 +2471,53 @@ async function list(args) {
   const issues = await tracker2.list(listedScopeId(tracker2, scopeId), OPEN_GROUPS_TO_LOAD);
   if (args.includes("--json")) console.log(JSON.stringify(issues));
   else for (const { id, status: status2, title } of issues) console.log([id, status2, title].join("	"));
+}
+function publishOptions(command, args) {
+  const rest = [];
+  let source;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] !== "--source") rest.push(args[index]);
+    else if (index + 1 < args.length) source = args[++index];
+    else throw new UsageError(`${command}: --source needs a name`);
+  }
+  return { source, rest };
+}
+async function publishScopeCommand(args) {
+  const { source, rest } = publishOptions("publish-scope", args);
+  const [scopeId, ...extra] = rest;
+  if (extra.length || scopeId?.startsWith("-")) throw new UsageError("publish-scope takes at most one scope");
+  const tracker2 = await currentTracker();
+  const { root, on } = await currentProject();
+  const repo = await mainCheckout(root, on);
+  if (!await publishScope(repo, tracker2, listedScopeId(tracker2, scopeId), source)) {
+    console.log(`${tracker2.name} has one list, so there's no scope to publish`);
+    return;
+  }
+  console.log(`Published ${scopeId ?? "the default scope"} for ${repo}`);
+}
+async function publishOpen(args) {
+  const { source, rest } = publishOptions("publish-open", args);
+  if (rest.length !== 1) throw new UsageError("publish-open needs one issue ID or --none");
+  if (rest[0] === "--none") {
+    await publishOpenIssue(null, null, source);
+    console.log("Published that no issue is open");
+    return;
+  }
+  if (rest[0].startsWith("-")) throw new UsageError(`publish-open: unexpected ${rest[0]}`);
+  const issue = await foundIssue(rest[0]);
+  const { root } = await currentProject();
+  await publishOpenIssue(root, issue, source);
+  console.log(`Published ${issue.id} as open in ${root}`);
+}
+async function published(args) {
+  if (args.length) throw new UsageError("published takes no arguments");
+  const { root, on } = await currentProject();
+  const repo = await mainCheckout(root, on);
+  console.log(JSON.stringify({ repo, checkout: root, ...await readSharedContext(repo) }));
+}
+async function announceChange(args) {
+  if (args.length) throw new UsageError("announce-change takes no arguments");
+  await touchChangedStamp();
 }
 function worktreeOptions(args) {
   const options = { id: null, branch: null, isNew: false, name: null, issueId: null };
@@ -2605,6 +2735,7 @@ var init_main = __esm({
     init_issue();
     init_space_name();
     init_merge();
+    init_shared_context();
     init_worktree2();
     init_finish();
     init_change();
@@ -2629,6 +2760,17 @@ Commands:
   scopes [--json]          Print the issue lists the panel can show, default first: each one's ID, label and group,
                            a project's milestones grouped under it
   list [<scope>] [--json]  Print the open issues the panel lists in a scope, or the default one: ID, status and title
+  publish-scope [<scope>] [--source <name>]
+                           Publish a scope, or the default one, as the issues listed for the repository, which Claude
+                           sessions in it are told; --source names the publisher, such as "the Herdr issues panel".
+                           A tracker with one list has no scope to publish
+  publish-open (<id> | --none) [--source <name>]
+                           Publish the issue open in this checkout, which Claude sessions in it are told; --none: no
+                           issue is open
+  published                Print, as JSON, what is published for this checkout: { repo, checkout, scope, open }, repo
+                           being the main checkout, scope the repository's published scope and open the open issue,
+                           whose root names its checkout; each null when nothing is published
+  announce-change          Tell every issues panel that an issue changed, so it refreshes its list
   finish <id> [--canceled | --discarded] [--checks-recorded]
                            End a finished issue session: check its work is finished (nothing uncommitted, and the
                            branch merged into main or, with onApproval pull-request, pushed with an open pull request
@@ -2722,6 +2864,10 @@ Options:
       context,
       scopes,
       list,
+      "publish-scope": publishScopeCommand,
+      "publish-open": publishOpen,
+      published,
+      "announce-change": announceChange,
       finish,
       worktree,
       merge,

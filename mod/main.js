@@ -49,7 +49,7 @@ import { offeredUpdate, dismissUpdate, installTab, finishedUpdate } from "./upda
 import { updateFooter } from "./update-footer.js";
 import { findScope, linearKeyPath } from "./trackers/linear.js";
 import { forgetLookups } from "./lookups.js";
-import { publishScope, publishOpenIssue, changedStampPath } from "./scope-context.js";
+import { publishScope, publishOpenIssue, changedStampPath } from "./shared-context.js";
 import { configFolder } from "./config-folder.js";
 import { listedScopeName, headerTitleText, listsProject } from "./listed-scope.js";
 import { listFilters } from "./filters.js";
@@ -146,6 +146,7 @@ import { idLine, detailLines } from "./row-lines.js";
 
 // With strictNullChecks off, a bare `() => null` is typed any, so a caught call returns this, which is `never` to the checker.
 const NONE = /** @type {never} */ (null);
+const CONTEXT_SOURCE = "the Herdr issues panel";
 const REFRESH_CHECK_MS = 10 * 1000;
 // Reading spaces, tabs and agent statuses asks nothing of the machine, so they're checked often.
 const SPACE_CHECK_MS = 1000;
@@ -442,7 +443,7 @@ export default class Issues extends View {
           repositoryName,
         });
         if (leaving) this.holdOpenIssue(leaving, tracker, cx);
-        publishScope(scopeKey, tracker, scope).catch(() => {});
+        publishScope(scopeKey, tracker, scope, CONTEXT_SOURCE).catch(() => {});
         this.scanRepository(project, generation, cx);
       } catch (/** @type {any} */ e) {
         if (generation !== this.generation) return;
@@ -1415,7 +1416,7 @@ export default class Issues extends View {
     this.showOpening(issue, `Merging ${issue.branch} into main…`, cx, { merging: true });
     cx.spawn(async (cx) => {
       try {
-        const { needsVerifying } = await mergeIssue(issue, tracker, project);
+        const { needsVerifying } = await mergeIssue(issue, tracker, project, announceIssueChange);
         const space = worktreeSpace(this.repository, issue.branch);
         if (needsVerifying)
           notify({
@@ -2098,7 +2099,9 @@ export default class Issues extends View {
     this.settingsView?.takePicks(cx);
     const t = /** @type {Theme} */ (theme()),
       issue = this.findIssue(this.openId);
-    publishOpenIssue(this.project && !this.project.on ? this.project.root : null, issue).catch(() => {});
+    publishOpenIssue(this.project && !this.project.on ? this.project.root : null, issue, CONTEXT_SOURCE).catch(
+      () => {},
+    );
     /** @type {Promise<unknown>[]} */
     this.avatarLoads = [];
     const content =
