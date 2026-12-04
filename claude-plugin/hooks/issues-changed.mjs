@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 // PostToolUse hook: after Claude creates or changes a GitHub issue with `gh issue`, adds or removes a GitHub
 // issue dependency with `gh api -X POST|DELETE …/dependencies/…`, merges a pull request that may close one, creates or changes a Beads issue with `bd`, or creates or changes a Linear issue with
-// the Linear MCP's save_issue, touches ~/.config/issues/changed, the shared context folder's change stamp,
-// which any issues panel watching it reads as a sign to refresh its list, so it shows the change, such as an
-// issue closed once its branch merged, without waiting for its poll.
+// the Linear MCP's save_issue, runs `issues announce-change`, which tells any issues panel to refresh its list, so it
+// shows the change, such as an issue closed once its branch merged, without waiting for its poll. Without `issues`
+// on the PATH it does nothing.
 // The plugin's hooks.json registers it for PostToolUse with the matcher "Bash|mcp__.*__save_issue". Without the
 // plugin, the same entry goes in ~/.claude/settings.json under hooks.PostToolUse:
 //   { "matcher": "Bash|mcp__.*__save_issue",
 //     "hooks": [{ "type": "command", "command": "node <this script's path>", "timeout": 10 }] }
 
-import { closeSync, mkdirSync, openSync, readFileSync, utimesSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const GITHUB_ISSUE_CHANGE = /\bgh\s+(issue\s+(create|close|reopen|edit|delete|transfer)|pr\s+merge)\b/;
 
@@ -30,12 +29,6 @@ const changedBeadsIssue = ({ tool_name, tool_input }) =>
 
 const changedLinearIssue = ({ tool_name }) => /^mcp__.*__save_issue$/.test(tool_name ?? "");
 
-function touch(path) {
-  closeSync(openSync(path, "a"));
-  const now = new Date();
-  utimesSync(path, now, now);
-}
-
 let input;
 try {
   input = JSON.parse(readFileSync(0, "utf8"));
@@ -44,7 +37,9 @@ try {
 }
 
 if (input && (changedGithubIssue(input) || changedBeadsIssue(input) || changedLinearIssue(input))) {
-  const contextFolder = join(homedir(), ".config/issues");
-  mkdirSync(contextFolder, { recursive: true });
-  touch(join(contextFolder, "changed"));
+  try {
+    execFileSync("issues", ["announce-change"], { stdio: "ignore" });
+  } catch {
+    // Without `issues`, no panel is told.
+  }
 }
