@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { setShared } from "../cli/herdr.js";
-import { publishOpenIssue, publishScope } from "../mod/scope-context.js";
+import { publishOpenIssue, publishScope } from "../mod/shared-context.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 
 const contextFolder = join(homedir(), ".config/issues");
