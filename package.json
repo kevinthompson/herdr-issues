@@ -28,6 +28,6 @@
     "pre-commit": "scripts/pre-commit"
   },
   "dependencies": {
-    "issues-cli": "github:kevinthompson/issues-cli#v1.2.0"
+    "issues-cli": "github:kevinthompson/issues-cli#v1.3.0"
   }
 }

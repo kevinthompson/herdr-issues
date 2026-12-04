@@ -758,7 +758,10 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
     for (const blocker of added) await relateBlocker(issue.linearId, blocker);
     for (const blocker of removed) await linear(DELETE_RELATION, { id: relationOf(blocker).id });
   }
-  async function create2({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create2({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    const destination = scope === void 0 ? null : findScope(scopes2, scope);
+    if (scope !== void 0 && !destination?.project)
+      throw new Error(`Linear team ${repo.teamKey} has no project or milestone scope ${scope}`);
     const teamLabels = await labelsOf(repo.teamKey);
     refuseUnknownLabels(
       names,
@@ -774,6 +777,11 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
       labelIds: names.map((name) => teamLabels.find((label2) => label2.name === name).id)
     };
     if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
+    if (destination) {
+      const [, projectId, milestoneId] = destination.scope.id.split(":");
+      input.projectId = projectId;
+      if (milestoneId) input.projectMilestoneId = milestoneId;
+    }
     const { issue } = (await linear(CREATE, { input })).issueCreate;
     for (const blocker of blockers2) await relateBlocker(issue.id, blocker);
     return { id: issue.identifier, url: issue.url };
@@ -1101,7 +1109,8 @@ async function githubTracker({ root: projectRoot, on }, setting2) {
     for (const blockerId of added) await addBlocker(issue.number, blockerId);
     for (const blockerId of removed) await gh(["api", "-X", "DELETE", `${blockedByPath(issue.number)}/${blockerId}`]);
   }
-  async function create2({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create2({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    if (scope !== void 0) throw new Error(`${repo} has one list, so it has no scope ${scope} to file an issue in`);
     if (names.length) refuseUnknownLabels(names, await labels(), repo);
     const blockerIds = await restIssueIds(blockedBy);
     const fields = [
@@ -1298,7 +1307,8 @@ async function beadsTracker({ root: projectRoot, on }) {
     for (const label2 of addLabels) await bd(["label", "add", issue.id, label2]);
     for (const label2 of removeLabels) await bd(["label", "remove", issue.id, label2]);
   }
-  async function create2({ title, body, labels = [], blockedBy = [] }) {
+  async function create2({ title, body, labels = [], blockedBy = [], scope }) {
+    if (scope !== void 0) throw new Error(`Beads files issues in no scope, so not in ${scope}`);
     const blockers2 = await Promise.all(blockedBy.map(get));
     const unknownBlockers = blockedBy.filter((_, index) => !blockers2[index]);
     if (unknownBlockers.length) throw new Error(`Beads has no issue ${unknownBlockers.join(", ")}`);
@@ -2431,13 +2441,15 @@ Commands:
                            Record issues as blocking the issue, or no longer blocking it, keeping its other relations,
                            and announce the change; refuse, changing nothing, an ID the tracker can't find or one to
                            remove that doesn't block the issue
-  create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--json]
+  create --title <title> --body-file <file> [--label <name>]... [--assign-me] [--blocked-by <id>]... [--scope <scope>] [--json]
                            Create an issue in the tracker's default status with the file, or standard input when
                            <file> is -, as its body, announce the change and print its ID; --json: print { id, url },
                            url being null for Beads. --label: apply a label by name, refusing, creating nothing, a name
                            the tracker has no label by, except in Beads, which takes any; --assign-me: assign it to
                            the person, in Linear and GitHub; --blocked-by: record an issue as blocking it, refusing,
-                           creating nothing, an ID the tracker can't find
+                           creating nothing, an ID the tracker can't find; --scope: file it in a Linear project, or a
+                           project's milestone, by the scope ID scopes prints, refusing, creating nothing, any other
+                           scope
   comment <id> --body-file <file>
                            Post the file's Markdown, or standard input's when <file> is -, as a comment on the issue
                            and announce the change; refuse, posting nothing, an empty body or an unknown issue
@@ -2907,8 +2919,16 @@ async function blockers(args) {
   console.log(`${issue.id}: ${changes.join(", ")}`);
 }
 function createOptions(args) {
-  const options = { title: null, bodyFile: null, labels: [], assignToMe: false, blockedBy: [], json: false };
-  const valueFlags = { "--title": "title", "--body-file": "bodyFile" };
+  const options = {
+    title: null,
+    bodyFile: null,
+    labels: [],
+    assignToMe: false,
+    blockedBy: [],
+    scope: void 0,
+    json: false
+  };
+  const valueFlags = { "--title": "title", "--body-file": "bodyFile", "--scope": "scope" };
   const listFlags = { "--label": "labels", "--blocked-by": "blockedBy" };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -2926,10 +2946,10 @@ function createOptions(args) {
   return options;
 }
 async function create(args) {
-  const { title, bodyFile, labels, assignToMe, blockedBy, json } = createOptions(args);
+  const { title, bodyFile, labels, assignToMe, blockedBy, scope, json } = createOptions(args);
   const body = await readBody(bodyFile);
   const created = await refusingChanges(
-    async () => createIssue(await currentTracker(), { title, body, labels, assignToMe, blockedBy })
+    async () => createIssue(await currentTracker(), { title, body, labels, assignToMe, blockedBy, scope })
   );
   console.log(json ? JSON.stringify(created) : created.id);
 }

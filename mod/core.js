@@ -662,7 +662,8 @@ async function githubTracker({ root: projectRoot, on }, setting) {
     for (const blockerId of added) await addBlocker(issue.number, blockerId);
     for (const blockerId of removed) await gh(["api", "-X", "DELETE", `${blockedByPath(issue.number)}/${blockerId}`]);
   }
-  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    if (scope !== void 0) throw new Error(`${repo} has one list, so it has no scope ${scope} to file an issue in`);
     if (names.length) refuseUnknownLabels(names, await labels(), repo);
     const blockerIds = await restIssueIds(blockedBy);
     const fields = [
@@ -1645,7 +1646,10 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     for (const blocker of added) await relateBlocker(issue.linearId, blocker);
     for (const blocker of removed) await linear(DELETE_RELATION, { id: relationOf(blocker).id });
   }
-  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [] }) {
+  async function create({ title, body, labels: names = [], assignToMe = false, blockedBy = [], scope }) {
+    const destination = scope === void 0 ? null : findScope(scopes, scope);
+    if (scope !== void 0 && !destination?.project)
+      throw new Error(`Linear team ${repo.teamKey} has no project or milestone scope ${scope}`);
     const teamLabels = await labelsOf(repo.teamKey);
     refuseUnknownLabels(
       names,
@@ -1661,6 +1665,11 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
       labelIds: names.map((name) => teamLabels.find((label) => label.name === name).id)
     };
     if (assignToMe) input.assigneeId = (await linear(VIEWER, {})).viewer.id;
+    if (destination) {
+      const [, projectId, milestoneId] = destination.scope.id.split(":");
+      input.projectId = projectId;
+      if (milestoneId) input.projectMilestoneId = milestoneId;
+    }
     const { issue } = (await linear(CREATE, { input })).issueCreate;
     for (const blocker of blockers) await relateBlocker(issue.id, blocker);
     return { id: issue.identifier, url: issue.url };
@@ -2115,7 +2124,8 @@ async function beadsTracker({ root: projectRoot, on }) {
     for (const label of addLabels) await bd(["label", "add", issue.id, label]);
     for (const label of removeLabels) await bd(["label", "remove", issue.id, label]);
   }
-  async function create({ title, body, labels = [], blockedBy = [] }) {
+  async function create({ title, body, labels = [], blockedBy = [], scope }) {
+    if (scope !== void 0) throw new Error(`Beads files issues in no scope, so not in ${scope}`);
     const blockers = await Promise.all(blockedBy.map(get));
     const unknownBlockers = blockedBy.filter((_, index) => !blockers[index]);
     if (unknownBlockers.length) throw new Error(`Beads has no issue ${unknownBlockers.join(", ")}`);
