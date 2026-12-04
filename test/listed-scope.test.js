@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { listedScopeName, headerTitleText, listsProject } from "../mod/listed-scope.js";
-import { scopesFor } from "../core/trackers/linear.js";
+import { scopesFor } from "issues-cli";
 
 const project = {
   id: "p1",

@@ -16,6 +16,6 @@ export default [
     ignores: ["node_modules/", "mod/gpui-kit.d.ts", "mod/core.js", "mod/core.d.ts", "mod/issues-cli.mjs"],
   },
   js.configs.recommended,
-  { files: ["**/*.js", "**/*.mjs", "bin/issues"], languageOptions: { sourceType: "module", globals: globals.node } },
+  { files: ["**/*.js", "**/*.mjs"], languageOptions: { sourceType: "module", globals: globals.node } },
   { files: ["mod/**"], languageOptions: { globals: shellGlobals } },
 ];

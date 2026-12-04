@@ -8,8 +8,7 @@ import {
   writePanelSettings,
   writeSettings,
 } from "./support/settings.js";
-import { forgetLookups } from "../core/lookups.js";
-import { saveTopLevelSettings, settingsPath, topLevelSettings } from "../core/trackers/setting.js";
+import { forgetLookups, saveTopLevelSettings, settingsPath, topLevelSettings } from "issues-cli";
 import {
   panelSettingsPath,
   panelTopLevelSettings,

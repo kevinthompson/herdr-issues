@@ -9,9 +9,8 @@ import {
   writePanelSettings,
   writeSettings,
 } from "./support/settings.js";
-import { forgetLookups } from "../core/lookups.js";
 import { issueSpaceName } from "../mod/space-name.js";
-import { repositorySettings, saveRepositorySettings, settingsPath } from "../core/trackers/setting.js";
+import { forgetLookups, repositorySettings, saveRepositorySettings, settingsPath } from "issues-cli";
 import {
   panelRepositorySettings,
   panelSettingsPath,

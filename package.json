@@ -3,9 +3,9 @@
   "type": "module",
   "scripts": {
     "test": "node --test --import ./test/support/register.js \"test/**/*.test.js\"",
-    "typecheck": "[ -f mod/gpui-kit.d.ts ] || herdr-app check \"$PWD/mod\"; tsc -p mod/jsconfig.json && tsc -p core/jsconfig.json",
-    "format": "prettier --write . bin/issues",
-    "format:check": "prettier --check . bin/issues",
+    "typecheck": "[ -f mod/gpui-kit.d.ts ] || herdr-app check \"$PWD/mod\"; tsc -p mod/jsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint .",
     "prepare": "simple-git-hooks",
     "build:mod-core": "node scripts/build-mod-core.js",

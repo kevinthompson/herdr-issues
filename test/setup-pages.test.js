@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
 import { byId, callArg, texts, walk } from "./support/gpui.js";
 import { TrackerSetup } from "../mod/setup.js";
-import { BEADS_NOT_INITIALIZED, LINEAR_KEY_PROBLEM } from "../core/trackers/problems.js";
+import { BEADS_NOT_INITIALIZED, LINEAR_KEY_PROBLEM } from "issues-cli";
 import { TEXT_XS_PX } from "../mod/type-scale.js";
 
 const theme = new Proxy({}, { get: () => "#000" });

@@ -4,7 +4,7 @@ import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { writePanelSettings, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../core/lookups.js";
+import { forgetLookups } from "issues-cli";
 import { worktreeCommandArgv } from "../mod/worktree-command.js";
 import { bundledIssuesCli, openIssueSpace } from "../mod/issue-space.js";
 
