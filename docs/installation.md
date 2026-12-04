@@ -61,7 +61,7 @@ claude plugin marketplace add kevinthompson/claude-marketplace
 claude plugin install issues@kevinthompson
 ```
 
-Its skills run the `issues` command, so on its own it can't work issues until setup has installed that command.
+Its skills run the `issues` command, which the plugin bundles, so it works issues without setup. The bundled command needs Node.js 22.15 or later on the PATH. When setup has also installed `issues`, Claude sessions run setup's command instead.
 
 ## Updating
 
