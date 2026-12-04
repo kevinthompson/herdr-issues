@@ -21,10 +21,19 @@
 // after the repository without its owner. The settings view (settings.js) saves an entry's close with
 // saveCloseSetting, its name with saveNameSetting, its pollSeconds, spaceName and worktreeCommand with
 // savePanelRepositorySettings, and the top level with savePanelTopLevelSettings. An entry needs no tracker.
+// Earlier versions kept these keys in issues.json: the first read that finds any there copies them here, keeping
+// any value this file already has, then removes them from issues.json.
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import { mainCheckout } from "./location.js";
 import { cachedLookup, forgetLookups } from "./lookups.js";
-import { abbreviateHome, expandHome, repositoryName, trackerSetting } from "./trackers/setting.js";
+import {
+  abbreviateHome,
+  expandHome,
+  heldSettings,
+  removeSettings,
+  repositoryName,
+  trackerSetting,
+} from "./trackers/setting.js";
 import { badSetting, settingsUnreadable } from "./trackers/problems.js";
 
 /**
@@ -66,6 +75,7 @@ export const DEFAULT_UPDATE_CHECK_HOURS = 6;
 const MIN_UPDATE_CHECK_HOURS = 1;
 
 export const PANEL_REPOSITORY_KEYS = ["pollSeconds", "spaceName", "worktreeCommand"];
+const ENTRY_KEYS = ["name", "close", ...PANEL_REPOSITORY_KEYS];
 export const PANEL_TOP_LEVEL_KEYS = ["close", "spaceName", "worktreeCommand", "pollSeconds", "updateCheckHours"];
 
 /**
@@ -96,11 +106,34 @@ async function writePanelSettingsText(text, previous) {
 /** @param {Record<string, unknown>} settings */
 const settingsText = (settings) => `${JSON.stringify(settings, null, 2)}\n`;
 
+// Copies the panel's keys that issues.json still holds into this file, where each value this file already has wins,
+// then removes them from issues.json.
+async function moveFromIssuesJson() {
+  const held = await heldSettings(PANEL_TOP_LEVEL_KEYS, ENTRY_KEYS);
+  if (!held) return;
+  const previous = await readTextOrNull(panelSettingsPath());
+  const { repos = {}, ...topLevel } = previous === null ? {} : parsePanelSettings(previous);
+  const entries = Object.entries(repos);
+  for (const [path, values] of Object.entries(held.repos)) {
+    const existing = entries.findIndex(([key]) => expandHome(key) === expandHome(path));
+    if (existing === -1) entries.push([path, values]);
+    else entries[existing] = [entries[existing][0], { ...values, ...entries[existing][1] }];
+  }
+  const moved = { ...held.topLevel, ...topLevel, repos: Object.fromEntries(entries) };
+  await writePanelSettingsText(settingsText(moved), previous);
+  await removeSettings(PANEL_TOP_LEVEL_KEYS, ENTRY_KEYS);
+}
+
+/** @type {Promise<void> | null} */
+let moving = null;
+const moveOnce = () => (moving ??= moveFromIssuesJson().finally(() => (moving = null)));
+
 const cachedSettings = cachedLookup();
 
 /** @returns {Promise<PanelSettings | null>} */
 const readPanelSettings = () =>
   cachedSettings(FILE_NAME, async () => {
+    await moveOnce();
     const text = await readTextOrNull(panelSettingsPath());
     return text === null ? null : parsePanelSettings(text);
   });
