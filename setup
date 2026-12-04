@@ -62,7 +62,7 @@ fi
 herdr_installed=""
 command -v herdr-app >/dev/null && herdr_installed=1
 
-# bin/issues calls module.registerHooks, which Node added in 22.15.
+# The oldest node bin/issues supports: it recognizes one by module.registerHooks, which Node added in 22.15.
 minimum_node_version=22.15
 
 # Prints why node can't run the issues CLI, or nothing when it can.

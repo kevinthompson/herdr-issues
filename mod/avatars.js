@@ -2,7 +2,7 @@
 // the app's own folder, never a URL. Each file is named for the avatar's URL, so a changed avatar is
 // fetched again. A row shows an avatar only once its file is on disk.
 import { appHome, exec } from "herdr";
-import { fileKey } from "./file-key.js";
+import { fileKey } from "./core.js";
 
 export const AVATAR_PX = 14;
 const FOLDER = "data/issues/avatars";

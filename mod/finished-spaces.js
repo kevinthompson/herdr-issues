@@ -9,9 +9,8 @@
 /** @import { SpaceIssue } from "./space-marks.js" */
 import { spaceProject } from "./space-marks.js";
 import { closeSettings } from "./panel-settings.js";
-import { approvalSettings } from "./trackers/setting.js";
+import { approvalSettings, pullRequestChecks } from "./core.js";
 import { place, repoOf, WorktreeRemoval } from "./worktree-removal.js";
-import { pullRequestChecks } from "./pull-request-checks.js";
 
 /** @typedef {"close" | "offer" | null} FinishedSpaceAction */
 

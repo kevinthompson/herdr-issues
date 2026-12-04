@@ -3,23 +3,32 @@
 // with origin on GitHub, a Linear API key found and accepted, or bd installed with a database in the main
 // checkout, which it offers to make), with each step's result listed as passed, failed or skipped, and Linear's
 // team. A Linear API key that is missing, unreadable or refused comes with a masked field that saves a key Linear
-// accepts (linear.js), and a link to the page where Linear creates one. Linear's team dropdown is a scope menu
+// accepts (core/trackers/linear.js), and a link to the page where Linear creates one. Linear's team dropdown is a scope menu
 // popup (menu.js), whose pick comes back through the shared state its owner names.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, Input, InputState } from "gpui-base";
 import { exec, shared, setShared } from "herdr";
 import { button } from "./detail.js";
 import { openScopeMenu } from "./menu.js";
-import { linearClient, saveLinearKey } from "./trackers/linear.js";
-import { checkGhInstalled, checkGhLoggedIn } from "./trackers/github.js";
-import { checkBeadsInstalled, checkBeadsDatabase, initializeBeads } from "./trackers/beads.js";
-import { forgetLookups } from "./lookups.js";
-import { originNotOnGitHub, BEADS_NOT_INITIALIZED, LINEAR_KEY_PROBLEM, LINEAR_KEY_PAGE } from "./trackers/problems.js";
+import {
+  linearClient,
+  saveLinearKey,
+  checkGhInstalled,
+  checkGhLoggedIn,
+  checkBeadsInstalled,
+  checkBeadsDatabase,
+  initializeBeads,
+  forgetLookups,
+  originNotOnGitHub,
+  BEADS_NOT_INITIALIZED,
+  LINEAR_KEY_PROBLEM,
+  LINEAR_KEY_PAGE,
+} from "./core.js";
 import { TEXT_XS_PX } from "./type-scale.js";
 
 /** @import { AsyncContext, Color, Context, NativeElement } from "gpui-kit" */
 /** @import { Theme } from "./menu.js" */
-/** @import { SetupProblem } from "./trackers/problems.js" */
+/** @import { SetupProblem } from "./core.js" */
 
 /** @typedef {{ key: string, name: string }} Team */
 

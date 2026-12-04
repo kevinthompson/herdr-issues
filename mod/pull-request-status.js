@@ -1,6 +1,6 @@
 // The theme colors a pull request's status is drawn in: its label and color in the detail view, and the color
 // of the pull request badge in a list row, which takes the most urgent of an issue's pull requests.
-/** @import { PullRequest } from "./trackers/index.js" */
+/** @import { PullRequest } from "./core.js" */
 
 /** @type {Record<string, [string, string]>} */
 export const PULL_REQUEST_STATUSES = {

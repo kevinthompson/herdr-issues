@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { readPanelSettings, removeSettingsFiles, writePanelSettings, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { forgetLookups } from "../core/lookups.js";
 import { nameSettings, saveNameSetting } from "../mod/panel-settings.js";
 
 const githubEntry = (extra = {}) => ({ tracker: "github", repo: "owner/name", ...extra });

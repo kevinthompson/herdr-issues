@@ -1,8 +1,8 @@
 // The last list each scope of a polled tracker showed, so the panel can show it at once while a fresh
 // one loads. Kept in memory and in the app's data folder, so it outlives a restart of Herdr.
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
-import { fileKey } from "./file-key.js";
-/** @import { Issue } from "./trackers/index.js" */
+import { fileKey } from "./core.js";
+/** @import { Issue } from "./core.js" */
 
 // A list fetched this recently is reused rather than asked for again.
 const REUSE_LIST_MS = 10 * 1000;

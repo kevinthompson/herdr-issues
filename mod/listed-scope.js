@@ -3,8 +3,8 @@
 // joined by " › ", e.g. "Web › Checkout redesign › Milestone 1". Also words the panel's header after
 // "Issues": "<name>  ›  <source>", with two spaces either side of the chevron. And says whether the listed
 // scope is an issue's project, so its rows can leave out the project chip every one of them would repeat.
-import { findScope } from "./trackers/linear.js";
-/** @import { Tracker } from "./trackers/index.js" */
+import { findScope } from "./core.js";
+/** @import { Tracker } from "./core.js" */
 
 const UNKNOWN_TRACKER_NAME = "Expand Issues";
 

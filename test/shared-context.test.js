@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { publishOpenIssue, publishScope } from "../mod/shared-context.js";
+import { publishOpenIssue, publishScope } from "../core/shared-context.js";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 
 const contextFolder = join(homedir(), ".config/issues");

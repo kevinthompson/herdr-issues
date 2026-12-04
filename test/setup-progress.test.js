@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { stubHerdr } from "./support/herdr.js";
 import { temporaryFolder } from "./support/repository.js";
 import { KeptSetups } from "../mod/setup.js";
-import { settingsPath } from "../mod/trackers/setting.js";
+import { settingsPath } from "../core/trackers/setting.js";
 
 // A context whose spawned tasks are collected, so a test can wait for them or hold them part way.
 function context() {

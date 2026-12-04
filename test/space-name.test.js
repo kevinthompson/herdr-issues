@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { writePanelSettings, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../mod/lookups.js";
+import { forgetLookups } from "../core/lookups.js";
 import {
   issueIdInSpaceName,
   issueIdOfSpace,

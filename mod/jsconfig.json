@@ -28,5 +28,6 @@
     "strict": true,
     "strictNullChecks": false,
     "noEmit": true
-  }
+  },
+  "exclude": ["core.js"]
 }

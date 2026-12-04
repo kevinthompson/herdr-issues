@@ -8,10 +8,10 @@
 // page, the approval settings as the settings view's rows with its labels, each a dropdown (select.js) with the
 // chosen option's detail, where waiting for a pull request's checks or pushing main after a merge follows
 // onApproval as a dependent field; and a review of the answers, which points to the gear's settings (settings.js)
-// for the rest. Only Save on the review writes the repository's entry in issues.json (setting.js), and the panel
+// for the rest. Only Save on the review writes the repository's entry in issues.json (core/trackers/setting.js), and the panel
 // lists the issues. Each repository's setup is kept while the panel shows another repository, and resumes on its
 // step with its answers until it's saved, for as long as the panel runs. Approval proposes the repository's
-// current or default settings. A configured tracker that fails to load with a SetupProblem (trackers/problems.js)
+// current or default settings. A configured tracker that fails to load with a SetupProblem (core/trackers/problems.js)
 // shows the problem and its fix, with Check again and a way to choose a different tracker. A Linear API key that
 // is missing, unreadable or refused, at either point, comes with a masked field that saves a key Linear accepts.
 import { div, svg } from "gpui-kit";
@@ -22,12 +22,11 @@ import { mixColors, rowHover } from "./colors.js";
 import { button } from "./detail.js";
 import { rowBeneathHeader, ROW_PADDING_X_PX } from "./filter-row.js";
 import { collapseButton, headerBar, iconButton } from "./header.js";
-import { isRepositoryFolder } from "./location.js";
+import { isRepositoryFolder, approvalSettings, resolveApprovalSettings, saveSetupChoices } from "./core.js";
 import { CARD_RADIUS_PX, SECTION_INSET_PX } from "./section.js";
 import { cardSection, padRow, settingRow, CONTROL_COLUMN_MAX_PX } from "./setting-row.js";
 import { yesNoChoiceId, yesNoValue } from "./settings-fields.js";
 import { SETTING_LABELS } from "./settings-form.js";
-import { approvalSettings, resolveApprovalSettings, saveSetupChoices } from "./trackers/setting.js";
 import { SelectMenu } from "./select.js";
 import { TrackerChoice, TRACKERS } from "./tracker-choice.js";
 import { TEXT_LG_PX, TEXT_SM_PX, TEXT_XL_LINE_HEIGHT, TEXT_XL_PX, TEXT_XS_PX } from "./type-scale.js";
@@ -35,7 +34,7 @@ import { TEXT_LG_PX, TEXT_SM_PX, TEXT_XL_LINE_HEIGHT, TEXT_XL_PX, TEXT_XS_PX } f
 /** @import { Color, Context, NativeElement } from "gpui-kit" */
 /** @import { Theme } from "./menu.js" */
 /** @import { SelectOption } from "./select.js" */
-/** @import { SetupProblem } from "./trackers/problems.js" */
+/** @import { SetupProblem } from "./core.js" */
 
 /** @typedef {"approval" | "onApproval" | "waitForChecks" | "pushAfterMerge"} ApprovalKey */
 /** @typedef {{ title: string, sentence: string | null, choices: SelectOption[] }} ApprovalQuestion */

@@ -37,7 +37,7 @@ import {
   saveApprovalSettings,
   saveRepositorySettings,
   saveTrackerChoice,
-} from "./trackers/setting.js";
+} from "./core.js";
 import {
   DEFAULT_CLOSE,
   DEFAULT_POLL_SECONDS,
@@ -57,7 +57,7 @@ import {
 /** @import { SelectOption } from "./select.js" */
 /** @import { ApprovalKey } from "./setup.js" */
 /** @import { SaveRequest, SettingLabel } from "./settings-form.js" */
-/** @import { Project } from "./trackers/index.js" */
+/** @import { Project } from "./core.js" */
 
 /** @typedef {{ kind: string, team?: string, repo?: string }} CurrentTracker */
 /** @typedef {ApprovalKey | "close"} ApprovalChoiceKey */

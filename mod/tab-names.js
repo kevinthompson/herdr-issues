@@ -3,10 +3,9 @@
 // keeps its name; one the panel named is renamed only when the issue's title changes. BranchIssues reads the issue of
 // each Claude terminal's checkout and branch from the checkout's tracker once per poll interval.
 /** @import { SpaceInfo, PaneInfo } from "herdr" */
-/** @import { Project, Tracker } from "./trackers/index.js" */
+/** @import { Project, Tracker } from "./core.js" */
 import { issueSpaceName, spaceNameEndsWith } from "./space-name.js";
-import { repositoryRoot } from "./location.js";
-import { trackerFor } from "./trackers/index.js";
+import { repositoryRoot, trackerFor } from "./core.js";
 
 const TAB_TITLE_LENGTH = 30;
 

@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRepository, temporaryFolder } from "./support/repository.js";
-import { fileKey } from "../mod/file-key.js";
+import { fileKey } from "../core/file-key.js";
 
 const hook = (name) => fileURLToPath(new URL(`../claude-plugin/hooks/${name}`, import.meta.url));
 

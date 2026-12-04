@@ -3,7 +3,7 @@
 // command's <issueId> becomes $ISSUE_ID, which the tab's environment holds, so an ID such as #41 reaches the command
 // as text rather than shell syntax. Once the command exits, the tab carries on as a login shell.
 import { worktreeCommandTemplate } from "./panel-settings.js";
-/** @import { Project } from "./trackers/index.js" */
+/** @import { Project } from "./core.js" */
 
 const ISSUE_ID_PLACEHOLDER = "<issueId>";
 const RUN_COMMAND = `ISSUE_ID=$2 "\${SHELL:-/bin/sh}" -lic "$1"; exec "\${SHELL:-/bin/sh}" -l`;

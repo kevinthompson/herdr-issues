@@ -1,5 +1,5 @@
 // The settings only the panel uses, in ~/.config/herdr-app/issues-panel.json, which the issues CLI and the Claude
-// plugin never read. Like issues.json (trackers/setting.js), repositories are keyed by their main checkout's path,
+// plugin never read. Like issues.json (core/trackers/setting.js), repositories are keyed by their main checkout's path,
 // ~ for the home folder:
 // { "pollSeconds": 120,                       how often every panel polls its tracker
 //   "updateCheckHours": 6,                    how often the panel checks for its own update
@@ -24,17 +24,19 @@
 // Earlier versions kept these keys in issues.json: the first read that finds any there copies them here, keeping
 // any value this file already has, then removes them from issues.json.
 import { appHome, exec, readTextFile, writeTextFile } from "herdr";
-import { mainCheckout } from "./location.js";
-import { cachedLookup, forgetLookups } from "./lookups.js";
 import {
+  mainCheckout,
+  cachedLookup,
+  forgetLookups,
   abbreviateHome,
   expandHome,
   heldSettings,
   removeSettings,
   repositoryName,
   trackerSetting,
-} from "./trackers/setting.js";
-import { badSetting, settingsUnreadable } from "./trackers/problems.js";
+  badSetting,
+  settingsUnreadable,
+} from "./core.js";
 
 /**
  * @typedef {object} PanelEntry
@@ -56,7 +58,7 @@ import { badSetting, settingsUnreadable } from "./trackers/problems.js";
  */
 
 /** @typedef {{ pollSeconds?: number | string | null, spaceName?: string | null, worktreeCommand?: string | null }} PanelRepositoryChanges */
-/** @import { Project } from "./trackers/index.js" */
+/** @import { Project } from "./core.js" */
 
 const FILE_NAME = "issues-panel.json";
 export const panelSettingsPath = () => `${appHome()}/${FILE_NAME}`;

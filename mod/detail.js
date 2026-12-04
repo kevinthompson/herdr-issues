@@ -2,7 +2,7 @@
 // (section.js) that scroll together. Properties is a card of its status and, beneath it, its priority (each a
 // dropdown on its own line, lined up with the rows below) above its other details, among them its labels (with a
 // dropdown that adds and removes them) and its branch, which copies when clicked. Description is its Markdown body, which Edit swaps for an editor. Merge shows when the
-// issue's finished branch can merge into main from here (merge.js), and Close when the panel offers to close the
+// issue's finished branch can merge into main from here (core/merge.js), and Close when the panel offers to close the
 // issue's finished space (finished-spaces.js).
 // Task-list items in the body are checkboxes that check off in place. A Linear or GitHub issue's comments follow
 // the body, read-only, each a card headed by its author's avatar, name and date, and hide while it is edited.
@@ -11,7 +11,7 @@ import { v_flex, h_flex, TextView, Editor } from "gpui-base";
 import { settings } from "herdr";
 import { optionLabel } from "./menu.js";
 import { bodySegments } from "./tasks.js";
-import { dueStatus, shortDate, statusIcon } from "./issue.js";
+import { dueStatus, shortDate, statusIcon } from "./core.js";
 import { DUE_COLORS, labelTint, secondaryButtonFill, softText, statusColor } from "./colors.js";
 import { collapseButton, headerBar } from "./header.js";
 import { rowBeneathHeader, ROW_PADDING_X_PX } from "./filter-row.js";
@@ -24,7 +24,7 @@ import { PULL_REQUEST_STATUSES } from "./pull-request-status.js";
 /** @import { Context, Color, NativeElement } from "gpui-kit" */
 /** @import { EditorState } from "gpui-base" */
 /** @import { Theme } from "./menu.js" */
-/** @import { Issue, LabelParts, PullRequest } from "./trackers/index.js" */
+/** @import { Issue, LabelParts, PullRequest } from "./core.js" */
 
 /** @typedef {{ line: number, indent: number, checked: boolean, text: string, markdown?: undefined }} TaskSegment */
 /** @typedef {{ markdown: string }} MarkdownSegment */
@@ -307,7 +307,7 @@ function branchName(branch, t) {
 
 /**
  * The project's name after a dot in its color.
- * @param {import("./trackers/index.js").IssueProject} project
+ * @param {import("./core.js").IssueProject} project
  */
 export function projectName({ name, color }) {
   return h_flex()
