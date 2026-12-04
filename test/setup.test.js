@@ -11,13 +11,13 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { git, temporaryFolder } from "./support/repository.js";
 
 const repositoryFile = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
-const checkoutFiles = ["setup", "scripts/setup-json.js", "scripts/terminal-output.sh", "mod/keys.json"];
+const checkoutFiles = ["setup", "package.json", "scripts/setup-json.js", "scripts/terminal-output.sh", "mod/keys.json"];
 const modKeys = JSON.parse(readFileSync(repositoryFile("mod/keys.json"), "utf8"));
 
 // A committed main checkout holding what setup runs, at `path`.
@@ -43,69 +43,83 @@ function binWithoutClaude(folder) {
   return bin;
 }
 
-test("setup installs the mod, the CLI and the keys without claude, and warns that it skipped the plugin", (t) => {
-  const folder = temporaryFolder(t);
+// Runs setup in a new checkout with `bin` first on the PATH, after `prepare` sets up the person's home folder.
+function runSetup(folder, bin, prepare = () => {}) {
   const checkout = createCheckout(join(folder, "clone"));
   const home = join(folder, "home");
   const appHome = join(home, ".config/herdr-app");
   mkdirSync(join(appHome, "layouts"), { recursive: true });
   writeFileSync(join(appHome, "keys.json"), JSON.stringify({ global: { "cmd-k": "palette" } }));
-
+  prepare({ checkout, home });
   const result = spawnSync(join(checkout, "setup"), {
     encoding: "utf8",
     input: "",
-    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [binWithoutClaude(folder), "/usr/bin", "/bin"].join(":") },
+    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [bin, "/usr/bin", "/bin"].join(":") },
   });
+  return { result, checkout, home, appHome };
+}
+
+test("setup installs the mod and its keys, and neither the issues command nor the Claude plugin", (t) => {
+  const folder = temporaryFolder(t);
+  const { result, checkout, home, appHome } = runSetup(folder, binWithoutClaude(folder));
 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readlinkSync(join(appHome, "mods/issues")), join(checkout, "mod"));
-  assert.equal(lstatSync(join(home, ".local/bin/issues")).isSymbolicLink(), true);
+  assert.equal(existsSync(join(home, ".local/bin/issues")), false);
   assert.deepEqual(JSON.parse(readFileSync(join(appHome, "keys.json"), "utf8")).global, {
     "cmd-k": "palette",
     ...modKeys.global,
   });
   assert.match(result.stdout, /To show the Issues panel/);
   assert.doesNotMatch(result.stdout, /Which layout|create a new personal layout/);
-  assert.match(
-    result.stderr,
-    /claude is not installed, so the Claude plugin .* was skipped; install Claude Code and run setup again/,
-  );
-  assert.match(result.stdout, /^== Mod and CLI\n {2}\[done\] Linked /m);
-  assert.match(
-    result.stdout,
-    /^== Summary\n {2}\[done\] Installed the Issues mod, the issues command and the mod's keys\n {2}\[skip\] Skipped the Claude plugin, since claude is not installed\n/m,
-  );
-  assert.match(result.stdout, /^ {2}\[todo\] Add .*\/\.local\/bin to PATH$/m);
+  assert.doesNotMatch(result.stdout + result.stderr, /plugin|issues command/);
+  assert.match(result.stdout, /^== Mod\n {2}\[done\] Linked /m);
+  assert.match(result.stdout, /^== Summary\n {2}\[done\] Installed the Issues mod and the mod's keys\n/m);
 });
 
-test("setup installs the CLI and the plugin without herdr-app, and says it skipped the mod", (t) => {
+test("setup installs nothing without herdr-app", (t) => {
   const folder = temporaryFolder(t);
-  const checkout = createCheckout(join(folder, "clone"));
-  const home = join(folder, "home");
-  const appHome = join(home, ".config/herdr-app");
   const bin = binWithoutClaude(folder);
   rmSync(join(bin, "herdr-app"));
-  const log = join(folder, "claude.log");
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *--json) echo '[]' ;; esac\n`, {
-    mode: 0o755,
-  });
+  const { result, appHome } = runSetup(folder, bin);
 
-  const result = spawnSync(join(checkout, "setup"), {
-    encoding: "utf8",
-    input: "",
-    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [bin, "/usr/bin", "/bin"].join(":") },
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing required commands: herdr-app/);
+  assert.match(result.stderr, /The Issues panel is a Herdr mod; install Herdr/);
+  assert.equal(existsSync(join(appHome, "mods/issues")), false);
+});
+
+test("setup removes the issues link an earlier setup made into this checkout and says how to install the CLI", (t) => {
+  const folder = temporaryFolder(t);
+  const cliLink = (home) => join(home, ".local/bin/issues");
+  const { result, home } = runSetup(folder, binWithoutClaude(folder), ({ checkout, home }) => {
+    mkdirSync(dirname(cliLink(home)), { recursive: true });
+    symlinkSync(join(checkout, "bin/issues"), cliLink(home));
   });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(existsSync(appHome), false);
-  assert.equal(readlinkSync(join(home, ".local/bin/issues")), join(checkout, "bin/issues"));
-  assert.match(readFileSync(log, "utf8"), /plugin install issues@kevinthompson\n/);
-  assert.match(result.stderr, /herdr-app is not installed, so setup skips the Issues mod, its keys and its layout/);
-  assert.doesNotMatch(result.stdout, /^== (Mod and CLI|Keys|Layout)$/m);
+  assert.equal(lstatSync(cliLink(home), { throwIfNoEntry: false }), undefined);
   assert.match(
     result.stdout,
-    /^== Summary\n {2}\[done\] Installed the issues command and the Claude plugin\n {2}\[skip\] Skipped the Issues mod, its keys and its layout, since Herdr is not installed\n/m,
+    /\[done\] Removed .*\/\.local\/bin\/issues, which an earlier setup linked to this checkout/,
   );
+  assert.match(
+    result.stdout,
+    /\[todo\] Install the issues command from its own repository: npm install -g github:kevinthompson\/issues-cli#v1\.0\.0$/m,
+  );
+});
+
+test("setup leaves an issues link that points outside this checkout", (t) => {
+  const folder = temporaryFolder(t);
+  const elsewhere = join(folder, "elsewhere/bin/issues");
+  const { result, home } = runSetup(folder, binWithoutClaude(folder), ({ home }) => {
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    symlinkSync(elsewhere, join(home, ".local/bin/issues"));
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readlinkSync(join(home, ".local/bin/issues")), elsewhere);
+  assert.doesNotMatch(result.stdout, /Removed/);
 });
 
 test("setup prints no escape sequences when its output isn't a terminal", (t) => {
@@ -115,102 +129,52 @@ test("setup prints no escape sequences when its output isn't a terminal", (t) =>
   assert.equal(output.includes("\x1b"), false);
 });
 
-test("setup adds the marketplace and installs the plugin when claude is installed", (t) => {
+// Runs setup with Claude listing the herdr-issues marketplace at `marketplacePath` (relative to the checkout,
+// or absolute) and `plugins` as installed, and returns the claude commands it ran.
+function runSetupWithCheckoutMarketplace(t, { marketplacePath, plugins }) {
   const folder = temporaryFolder(t);
-  const checkout = createCheckout(join(folder, "clone"));
-  const home = join(folder, "home");
-  const appHome = join(home, ".config/herdr-app");
   const bin = binWithoutClaude(folder);
   const log = join(folder, "claude.log");
-  writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$*" >>"${log}"\ncase "$*" in *--json) echo '[]' ;; esac\n`, {
-    mode: 0o755,
-  });
-
-  const result = spawnSync(join(checkout, "setup"), {
-    encoding: "utf8",
-    input: "",
-    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [bin, "/usr/bin", "/bin"].join(":") },
-  });
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(
-    readFileSync(log, "utf8"),
-    /plugin marketplace add kevinthompson\/claude-marketplace\n(.*\n)*plugin install issues@kevinthompson\n/,
-  );
-  assert.doesNotMatch(result.stderr, /Claude plugin .* was skipped/);
-  assert.match(result.stdout, /^ {2}\[done\] Installed the issues@kevinthompson plugin$/m);
-  assert.match(result.stdout, /^ {2}\[todo\] Start a new Claude Code session to load the plugin$/m);
-});
-
-const installedMarketplace = { name: "kevinthompson", installLocation: "/marketplaces/kevinthompson" };
-
-// Runs setup with Claude listing `marketplaces` and `plugins` as added, and returns the claude commands it ran.
-function runSetupWithInstalledPlugin(
-  t,
-  {
-    enabled,
-    marketplaces = [installedMarketplace],
-    plugins = [{ id: "issues@kevinthompson", scope: "user", enabled }],
-  },
-) {
-  const folder = temporaryFolder(t);
-  const checkout = createCheckout(join(folder, "clone"));
-  const home = join(folder, "home");
-  const appHome = join(home, ".config/herdr-app");
-  const bin = binWithoutClaude(folder);
-  const log = join(folder, "claude.log");
-  marketplaces = JSON.stringify(marketplaces);
-  plugins = JSON.stringify(plugins);
-  writeFileSync(
-    join(bin, "claude"),
-    `#!/bin/sh
+  const { result } = runSetup(folder, bin, ({ checkout }) => {
+    const marketplaces = JSON.stringify([{ name: "herdr-issues", path: resolve(checkout, marketplacePath) }]);
+    writeFileSync(
+      join(bin, "claude"),
+      `#!/bin/sh
 echo "$*" >>"${log}"
 case "$*" in
   "plugin marketplace list --json") echo '${marketplaces}' ;;
-  "plugin list --json") echo '${plugins}' ;;
+  "plugin list --json") echo '${JSON.stringify(plugins)}' ;;
 esac
 `,
-    { mode: 0o755 },
-  );
-
-  const result = spawnSync(join(checkout, "setup"), {
-    encoding: "utf8",
-    input: "",
-    env: { HOME: home, HERDR_APP_HOME: appHome, PATH: [bin, "/usr/bin", "/bin"].join(":") },
+      { mode: 0o755 },
+    );
   });
-
   assert.equal(result.status, 0, result.stderr);
   return { commands: readFileSync(log, "utf8"), stdout: result.stdout };
 }
 
-test("setup updates an installed plugin and turns it on when it was turned off", (t) => {
-  const { commands, stdout } = runSetupWithInstalledPlugin(t, { enabled: false });
-
-  assert.match(
-    commands,
-    /plugin marketplace update kevinthompson\n(.*\n)*plugin update issues@kevinthompson\n(.*\n)*plugin enable issues@kevinthompson --scope user\n/,
-  );
-  assert.match(stdout, /issues@kevinthompson plugin was turned off; turned it on/);
-});
-
-test("setup updates an installed plugin that is turned on without enabling it again", (t) => {
-  const { commands } = runSetupWithInstalledPlugin(t, { enabled: true });
-
-  assert.match(commands, /plugin update issues@kevinthompson\n/);
-  assert.doesNotMatch(commands, /plugin enable|herdr-issues/);
-});
-
-test("setup replaces the plugin an earlier version installed from the checkout's own marketplace", (t) => {
-  const { commands, stdout } = runSetupWithInstalledPlugin(t, {
-    marketplaces: [{ name: "herdr-issues", path: "/clone" }],
+test("setup removes the plugin an earlier version installed from this checkout's marketplace", (t) => {
+  const { commands, stdout } = runSetupWithCheckoutMarketplace(t, {
+    marketplacePath: ".",
     plugins: [{ id: "issues@herdr-issues", scope: "user", enabled: true }],
   });
 
+  assert.match(commands, /plugin uninstall issues@herdr-issues\nplugin marketplace remove herdr-issues\n/);
+  assert.doesNotMatch(commands, /marketplace add|plugin install|plugin update/);
+  assert.match(stdout, /Removed the herdr-issues marketplace, which an earlier setup added from this checkout/);
   assert.match(
-    commands,
-    /plugin uninstall issues@herdr-issues\nplugin marketplace remove herdr-issues\n(.*\n)*plugin marketplace add kevinthompson\/claude-marketplace\n(.*\n)*plugin install issues@kevinthompson\n/,
+    stdout,
+    /\[todo\] Install the issues:\* skills from their marketplace: claude plugin marketplace add kevinthompson\/claude-marketplace, then claude plugin install issues@kevinthompson$/m,
   );
-  assert.match(stdout, /Removed the herdr-issues marketplace/);
+});
+
+test("setup leaves a herdr-issues marketplace outside this checkout and installs no plugin", (t) => {
+  const { commands } = runSetupWithCheckoutMarketplace(t, {
+    marketplacePath: "/elsewhere",
+    plugins: [{ id: "issues@herdr-issues", scope: "user", enabled: true }],
+  });
+
+  assert.doesNotMatch(commands, /uninstall|remove|marketplace add|plugin install|plugin update/);
 });
 
 // Answers each question setup asks on a pseudo-terminal with the next answer: a [y/N] question or a numbered
@@ -337,7 +301,7 @@ terminalTest("setup installs node with Homebrew when the person agrees, then car
   });
 
   assert.match(output, /node 20\.19\.1 is too old/);
-  assert.match(output, /The issues command, which the Issues panel and the issues:\* skills run, is a Node program/);
+  assert.match(output, /The Issues panel opens worktrees with the copy of the issues CLI it bundles, a Node program/);
   assert.match(output, /brew install node installs Node with Homebrew for every shell/);
   assert.match(output, /Install it with brew \(brew install node\)\?/);
   assert.equal(commands, "brew install node\n");
@@ -394,7 +358,7 @@ for (const [answer, expected] of [
     assert.equal(commands, expected);
     assert.equal(result.status, 1);
     if (expected) assert.match(output, /is a linked worktree/);
-    else assert.match(output, /node 18\.20\.4 is too old; the issues CLI needs Node 22\.15 or later/);
+    else assert.match(output, /node 18\.20\.4 is too old; the Issues panel needs Node 22\.15 or later/);
   });
 }
 
@@ -416,7 +380,7 @@ terminalTest("setup stops with the requirement when no package manager can insta
   assert.equal(result.status, 1);
   assert.equal(commands, "");
   assert.doesNotMatch(output, /Install it with/);
-  assert.match(output, /node is not installed; the issues CLI needs Node 22\.15 or later/);
+  assert.match(output, /node is not installed; the Issues panel needs Node 22\.15 or later/);
 });
 
 test("setup installs nothing without a terminal, even with a package manager", (t) => {
@@ -425,7 +389,7 @@ test("setup installs nothing without a terminal, even with a package manager", (
   assert.equal(result.status, 1);
   assert.equal(commands, "");
   assert.doesNotMatch(output, /Install it with|Which package manager/);
-  assert.match(result.stderr, /node is not installed; the issues CLI needs Node 22\.15 or later/);
+  assert.match(result.stderr, /node is not installed; the Issues panel needs Node 22\.15 or later/);
 });
 
 const sidePanelLayout = (withIssues = false) => ({

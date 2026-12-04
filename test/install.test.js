@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -94,22 +94,6 @@ test("install refuses without a terminal when the mod is linked to another check
   assert.equal(result.status, 1);
   assert.match(result.stdout, /linked to .*elsewhere\/mod, another checkout/);
   assert.match(result.stdout, /another copy of the herdr-issues repository/);
-  assert.match(result.stdout, /Repointing makes Herdr load the mod and the issues command run from/);
-  assert.match(result.stderr, /Standard input is not a terminal/);
-});
-
-test("install refuses without a terminal when the issues command, without a mod link, is linked to another checkout", (t) => {
-  const folder = temporaryFolder(t);
-  const { checkout } = installedCheckout(folder);
-  const cliLink = join(process.env.HOME, ".local/bin/issues");
-  mkdirSync(dirname(cliLink), { recursive: true });
-  symlinkSync(join(folder, "elsewhere/bin/issues"), cliLink);
-  t.after(() => rmSync(cliLink));
-
-  const result = runInstall(checkout, join(folder, "herdr-app"));
-
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /The issues command is linked to .*elsewhere\/bin\/issues, another checkout/);
-  assert.match(result.stdout, /Repointing makes the issues command run from/);
+  assert.match(result.stdout, /Repointing makes Herdr load the mod from/);
   assert.match(result.stderr, /Standard input is not a terminal/);
 });

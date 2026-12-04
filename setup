@@ -1,16 +1,15 @@
 #!/bin/bash
 # Usage: ./setup
 #
-# Installs this repository's issues CLI, its Claude Code plugin when Claude Code is installed, and its Herdr issues
-# mod when Herdr is installed; without herdr-app it skips the mod, its keys and its layout, and says so:
+# Installs this repository's Herdr issues mod. The issues CLI and the Claude Code plugin with the issues:* skills
+# live in their own repositories (github.com/kevinthompson/issues-cli and kevinthompson/claude-marketplace):
 #   - runs `npm ci` for the development dependencies, which also installs the pre-commit hook, unless
 #     SKIP_DEV_DEPENDENCIES is set, as the README's install sets it
 #   - links the mod folder (mod/) to $HERDR_APP_HOME/mods/issues (default ~/.config/herdr-app/mods/issues),
 #     repointing a link an older install made to the checkout itself
-#   - adds the kevinthompson plugin marketplace (github.com/kevinthompson/claude-marketplace) and installs
-#     issues@kevinthompson from it, which brings the issues:* skills and the Claude hooks from this repository's
-#     main branch on GitHub; it first removes the herdr-issues marketplace and its issues@herdr-issues plugin,
-#     which earlier versions installed from the checkout; without claude it skips the plugin with a warning
+#   - removes the ~/.local/bin/issues link and the herdr-issues plugin marketplace with its issues@herdr-issues
+#     plugin that earlier versions installed, when they point into this checkout, and says how to install the CLI
+#     and the plugin from their own repositories
 #   - adds the mod's keys (mod/keys.json) to $HERDR_APP_HOME/keys.json, keeping any key already bound
 #     to something else, except a binding an earlier version of the mod made, such as cmd-shift-i to
 #     layout.toggle:panel
@@ -19,24 +18,18 @@
 #     an earlier setup put it in; it never writes a shipped layout, and asks nothing without a terminal
 #   - when the layout with the Issues panel isn't the one Herdr shows, offers to switch to it, which Herdr then
 #     opens with, or says how to switch
-#   - links the issues CLI (bin/issues) to ~/.local/bin/issues, refusing to replace a file there that isn't a link
-# It refuses in a linked worktree, whose folder goes away when the worktree closes.
-# Running it again re-links the mod and the CLI and updates the plugin to the version on GitHub, turning it
-# back on if it was turned off.
+# It refuses in a linked worktree, whose folder goes away when the worktree closes. Running it again re-links the mod.
 # It prints each of these as a step through scripts/terminal-output.sh, ending with a summary of what it installed,
 # what it skipped and what is left for the person to do.
 #
-# Needs git and node 22.15 or later, which it offers to install with devbox or Homebrew. Herdr (herdr-app) is needed
-# only for the mod, Claude Code (claude) only for the issues:* skills and hooks, and gh only for repositories tracked
-# in GitHub Issues.
+# Needs git, Herdr (herdr-app) and node 22.15 or later, which runs the copy of the issues CLI the mod bundles and
+# which it offers to install with devbox or Homebrew. gh is needed only for repositories tracked in GitHub Issues.
 
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 mod_root="$repo_root/mod"
-marketplace=kevinthompson
-marketplace_repo=kevinthompson/claude-marketplace
-plugin="issues@$marketplace"
+plugin=issues@kevinthompson
 checkout_marketplace=herdr-issues
 checkout_plugin="issues@$checkout_marketplace"
 herdr_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -55,17 +48,20 @@ to_do=()
 
 step "Requirements"
 
-if ! command -v git >/dev/null; then
-  error_line "Missing required commands: git"
+missing=()
+for command in git herdr-app; do
+  command -v "$command" >/dev/null || missing+=("$command")
+done
+if ((${#missing[@]})); then
+  error_line "Missing required commands: $(join_list "${missing[@]}")"
+  [[ " ${missing[*]} " != *" herdr-app "* ]] || error_line "The Issues panel is a Herdr mod; install Herdr (https://herdr.dev) and run setup again"
   exit 1
 fi
-herdr_installed=""
-command -v herdr-app >/dev/null && herdr_installed=1
 
-# The oldest node bin/issues supports: it recognizes one by module.registerHooks, which Node added in 22.15.
+# The oldest node the issues CLI supports.
 minimum_node_version=22.15
 
-# Prints why node can't run the issues CLI, or nothing when it can.
+# Prints why node can't run the issues CLI the mod bundles, or nothing when it can.
 node_problem() {
   local found_version minimum_major=${minimum_node_version%.*} minimum_minor=${minimum_node_version#*.}
   if ! command -v node >/dev/null; then
@@ -134,8 +130,8 @@ offer_node_install() {
   command -v brew >/dev/null && managers+=(brew)
   ((${#managers[@]})) || return 1
 
-  warning_line "$1; the issues CLI needs Node $minimum_node_version or later."
-  explanations=("The issues command, which the Issues panel and the issues:* skills run, is a Node program.")
+  warning_line "$1; the Issues panel needs Node $minimum_node_version or later."
+  explanations=("The Issues panel opens worktrees with the copy of the issues CLI it bundles, a Node program.")
   for manager in "${managers[@]}"; do
     explanations+=("$(describe_node_install "$manager")")
   done
@@ -161,23 +157,17 @@ require_node() {
   [[ -z $problem ]] && return
   offer_node_install "$problem" && problem=$(node_problem)
   [[ -z $problem ]] && return
-  error_line "$problem; the issues CLI needs Node $minimum_node_version or later"
+  error_line "$problem; the Issues panel needs Node $minimum_node_version or later"
   error_line "Install it, then run setup again"
   exit 1
 }
 require_node
 
-found=(git "node $(node --version | sed 's/^v//')")
-if [[ -n $herdr_installed ]]; then
-  found=(herdr-app "${found[@]}")
-else
-  warning_line "herdr-app is not installed, so setup skips the Issues mod, its keys and its layout; install Herdr (https://herdr.dev) and run setup again to add the Issues panel."
-  skipped+=("the Issues mod, its keys and its layout, since Herdr is not installed")
-fi
+found=(herdr-app git "node $(node --version | sed 's/^v//')")
 if command -v gh >/dev/null; then
   found+=(gh)
 else
-  warning_line "gh, GitHub's command line tool, is not installed; without it the Issues panel and the issues command can't read or change issues in repositories tracked in GitHub Issues. Install it with brew install gh (or see https://cli.github.com), then sign in with gh auth login."
+  warning_line "gh, GitHub's command line tool, is not installed; without it the Issues panel can't read or change issues in repositories tracked in GitHub Issues. Install it with brew install gh (or see https://cli.github.com), then sign in with gh auth login."
   to_do+=("Install gh for repositories tracked in GitHub Issues")
 fi
 done_line "Found $(join_list "${found[@]}")"
@@ -188,7 +178,7 @@ refuse_linked_worktree() {
   common_dir=$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)
   [[ $git_dir == "$common_dir" ]] && return
   main_checkout=$(git -C "$repo_root" worktree list --porcelain | sed -n '1s/^worktree //p')
-  error_line "$repo_root is a linked worktree; installing from it would point the mod, the issues CLI and the plugin at a folder that goes away when the worktree closes"
+  error_line "$repo_root is a linked worktree; installing from it would point the mod at a folder that goes away when the worktree closes"
   error_line "Run ./setup from the main checkout instead: cd $main_checkout && ./setup"
   exit 1
 }
@@ -205,22 +195,17 @@ link_mod() {
   installed+=("the Issues mod")
 }
 
-link_cli() {
-  if [[ -e $cli_link && ! -L $cli_link ]]; then
-    error_line "$cli_link exists and is not a symlink; move it aside and run setup again"
-    exit 1
-  fi
-  mkdir -p "$(dirname "$cli_link")"
-  ln -sfn "$repo_root/bin/issues" "$cli_link"
-  done_line "Linked $cli_link -> $repo_root/bin/issues"
-  installed+=("the issues command")
-  case ":$PATH:" in
-    *":$(dirname "$cli_link"):"*) ;;
-    *)
-      warning_line "$(dirname "$cli_link") is not on PATH; add it to run the issues command"
-      to_do+=("Add $(dirname "$cli_link") to PATH")
-      ;;
-  esac
+points_into_checkout() {
+  [[ $1 == "$repo_root" || $1 == "$repo_root/"* ]]
+}
+
+# Earlier versions linked the issues CLI from this checkout; it now installs from its own repository.
+remove_earlier_cli_link() {
+  [[ -L $cli_link ]] && points_into_checkout "$(readlink "$cli_link")" || return 0
+  rm "$cli_link"
+  done_line "Removed $cli_link, which an earlier setup linked to this checkout's issues CLI"
+  command -v issues >/dev/null ||
+    to_do+=("Install the issues command from its own repository: npm install -g $(node -p 'require(process.argv[1]).dependencies["issues-cli"]' "$repo_root/package.json")")
 }
 
 # bootstrap gives setup a standard input opened from /dev/tty, which macOS's kqueue rejects, and the
@@ -238,56 +223,26 @@ run_claude_plugin() {
     [[ -z $output ]] || detail_line "$output"
     exit 1
   fi
-  [[ -z $result ]] || done_line "$result"
-}
-
-marketplace_added() {
-  [[ -n $(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$1") ]]
+  done_line "$result"
 }
 
 plugin_installed() {
-  claude_plugin list --json | node "$setup_json" plugin-installed "${1:-$plugin}"
+  claude_plugin list --json | node "$setup_json" plugin-installed "$1"
 }
 
-# Both copies of the plugin would load their skills and hooks side by side.
+# Earlier versions installed the plugin from a marketplace in this checkout; it now installs from the
+# kevinthompson marketplace.
 remove_checkout_marketplace() {
-  marketplace_added "$checkout_marketplace" || return 0
+  command -v claude >/dev/null || return 0
+  local path
+  path=$(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$checkout_marketplace")
+  [[ -n $path ]] && points_into_checkout "$path" || return 0
   if plugin_installed "$checkout_plugin"; then
-    run_claude_plugin "Uninstalled the $checkout_plugin plugin, which installed from a checkout" uninstall "$checkout_plugin"
+    run_claude_plugin "Uninstalled the $checkout_plugin plugin, which an earlier setup installed from this checkout" uninstall "$checkout_plugin"
   fi
-  run_claude_plugin "Removed the $checkout_marketplace marketplace" marketplace remove "$checkout_marketplace"
-}
-
-plugin_enabled() {
-  claude_plugin list --json | node "$setup_json" plugin-enabled "$plugin"
-}
-
-install_plugin() {
-  if ! command -v claude >/dev/null; then
-    local without_plugin="Without it, the Issues panel still lists issues, but Claude Code sessions can't work them with skills such as /issues:work."
-    [[ -n $herdr_installed ]] || without_plugin="Without it, only the issues command is installed."
-    warning_line "claude is not installed, so the Claude plugin with the issues:* skills and hooks was skipped; install Claude Code and run setup again to add it. $without_plugin Claude Code installs with: curl -fsSL https://claude.ai/install.sh | bash"
-    skipped+=("the Claude plugin, since claude is not installed")
-    return
-  fi
-
-  remove_checkout_marketplace
-  if marketplace_added "$marketplace"; then
-    run_claude_plugin "Updated the $marketplace marketplace" marketplace update "$marketplace"
-  else
-    run_claude_plugin "Added the $marketplace marketplace from $marketplace_repo" marketplace add "$marketplace_repo"
-  fi
-
-  if plugin_installed; then
-    run_claude_plugin "Updated the $plugin plugin" update "$plugin"
-    if ! plugin_enabled; then
-      run_claude_plugin "The $plugin plugin was turned off; turned it on" enable "$plugin" --scope user
-    fi
-  else
-    run_claude_plugin "Installed the $plugin plugin" install "$plugin"
-  fi
-  installed+=("the Claude plugin")
-  to_do+=("Start a new Claude Code session to load the plugin")
+  run_claude_plugin "Removed the $checkout_marketplace marketplace, which an earlier setup added from this checkout" marketplace remove "$checkout_marketplace"
+  plugin_installed "$plugin" ||
+    to_do+=("Install the issues:* skills from their marketplace: claude plugin marketplace add kevinthompson/claude-marketplace, then claude plugin install $plugin")
 }
 
 # Adds each of the mod's keys the person hasn't bound; a key they bound to another action stays theirs.
@@ -517,21 +472,12 @@ print_summary() {
 }
 
 install_dev_dependencies
-if [[ -n $herdr_installed ]]; then
-  step "Mod and CLI"
-  link_mod
-else
-  step "CLI"
-fi
-link_cli
-if [[ -n $herdr_installed ]]; then
-  step "Keys"
-  merge_keys
-fi
-step "Claude plugin"
-install_plugin
-if [[ -n $herdr_installed ]]; then
-  step "Layout"
-  add_panel_to_layout
-fi
+step "Mod"
+link_mod
+remove_earlier_cli_link
+remove_checkout_marketplace
+step "Keys"
+merge_keys
+step "Layout"
+add_panel_to_layout
 print_summary
