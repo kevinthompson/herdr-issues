@@ -8,10 +8,10 @@
 // page, the approval settings as the settings view's rows with its labels, each a dropdown (select.js) with the
 // chosen option's detail, where waiting for a pull request's checks or pushing main after a merge follows
 // onApproval as a dependent field; and a review of the answers, which points to the gear's settings (settings.js)
-// for the rest. Only Save on the review writes the repository's entry in issues.json (core/trackers/setting.js), and the panel
+// for the rest. Only Save on the review writes the repository's entry in issues.json (issues-cli's core/trackers/setting.js), and the panel
 // lists the issues. Each repository's setup is kept while the panel shows another repository, and resumes on its
 // step with its answers until it's saved, for as long as the panel runs. Approval proposes the repository's
-// current or default settings. A configured tracker that fails to load with a SetupProblem (core/trackers/problems.js)
+// current or default settings. A configured tracker that fails to load with a SetupProblem (issues-cli's core/trackers/problems.js)
 // shows the problem and its fix, with Check again and a way to choose a different tracker. A Linear API key that
 // is missing, unreadable or refused, at either point, comes with a masked field that saves a key Linear accepts.
 import { div, svg } from "gpui-kit";

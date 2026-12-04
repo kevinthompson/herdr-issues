@@ -29,5 +29,5 @@
     "strictNullChecks": false,
     "noEmit": true
   },
-  "exclude": ["core.js"]
+  "exclude": ["core.js", "issues-cli.mjs"]
 }

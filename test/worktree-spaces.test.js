@@ -4,9 +4,9 @@ import { beforeEach, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { writePanelSettings, writeSettings } from "./support/settings.js";
-import { forgetLookups } from "../core/lookups.js";
+import { forgetLookups } from "issues-cli";
 import { worktreeCommandArgv } from "../mod/worktree-command.js";
-import { openIssueSpace } from "../mod/issue-space.js";
+import { bundledIssuesCli, openIssueSpace } from "../mod/issue-space.js";
 
 beforeEach(() => forgetLookups());
 
@@ -29,9 +29,9 @@ function stubApp(t, { spaces = [], issuesResult }) {
     updates: () => ({ app: { version: "0.2.0" } }),
     run: (name, args) => commands.push([name, args]),
     exec: async (command, args, options) => {
-      if (command !== "issues") return defaults.exec(command, args, options);
-      issuesRuns.push(args);
-      return issuesResult(args);
+      if (command !== "node" || args[0] !== bundledIssuesCli()) return defaults.exec(command, args, options);
+      issuesRuns.push(args.slice(1));
+      return issuesResult(args.slice(1));
     },
   });
   return { commands, issuesRuns };
@@ -106,11 +106,11 @@ test("concurrent opens in one repository open one space on the main checkout", a
   );
 });
 
-test("without issues installed, nothing opens and the panel falls back to the worktree dialog", async (t) => {
+test("without node installed, nothing opens and the panel falls back to the worktree dialog", async (t) => {
   const root = repository(t, { tracker: "github", repo: "owner/name" });
   const { commands } = stubApp(t, {
     issuesResult: () => {
-      throw Object.assign(new Error("spawn issues ENOENT"), { code: "ENOENT" });
+      throw Object.assign(new Error("spawn node ENOENT"), { code: "ENOENT" });
     },
   });
 

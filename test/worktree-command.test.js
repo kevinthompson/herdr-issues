@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { createRepository, temporaryFolder } from "./support/repository.js";
 import { writePanelSettings } from "./support/settings.js";
-import { forgetLookups } from "../core/lookups.js";
+import { forgetLookups } from "issues-cli";
 import { worktreeCommandArgv, worktreeCommandTab } from "../mod/worktree-command.js";
 
 // A login shell stand-in that runs `-lic <command>` with sh and exits at once when started as the tab's shell.

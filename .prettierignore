@@ -2,6 +2,6 @@ node_modules/
 package-lock.json
 mod/gpui-kit.d.ts
 .claude/settings.local.json
-claude-plugin/bin/
 mod/core.js
 mod/core.d.ts
+mod/issues-cli.mjs

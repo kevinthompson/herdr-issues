@@ -1,13 +1,14 @@
 // The `herdr` module the mod's modules load under test: the issues CLI's Node host for commands and files, with
 // exec replaceable for one test by stubHerdr, and the app's spaces, panes, layout, commands and shared values,
-// which the CLI never needs, standing in empty and replaceable the same way. core/ runs on the mod's host built on
-// this module (test/support/register.js), so a stubbed exec reaches core's modules too. Tests import this file by
-// its path, which is the same module.
+// which the CLI never needs, standing in empty and replaceable the same way. The issues-cli package's core runs on
+// the mod's host built on this module (test/support/register.js), so a stubbed exec reaches core's modules too.
+// Tests import this file by its path, which is the same module.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import * as shim from "../../cli/node-host.js";
+import * as shim from "issues-cli/node-host";
 
-export { appHome, home, readTextFile, writeTextFile } from "../../cli/node-host.js";
+export { home, readTextFile, writeTextFile } from "issues-cli/node-host";
+export const appHome = () => process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
 
 export const defaults = {
   exec: shim.exec,

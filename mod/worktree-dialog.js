@@ -1,7 +1,7 @@
 // Worktree dialog, a dialog of this mod with props { space, action: "new" | "open" | "remove" } or
 // { folder, machine } for a repo without a space; optional { branch, name, tab, argv, task }, and { behind: true }
 // to open the new worktree's space behind what's shown. Open names a new space on the main checkout with the
-// repository's name setting (core/trackers/setting.js).
+// repository's name setting (issues-cli's core/trackers/setting.js).
 // Remove takes an optional { warning }: work outside the checkout that removing it would leave behind, and { ask }
 // to wait for Enter whatever the checks find. It removes the checkout without asking when removesWithoutAsking
 // (removal.js) says so, and otherwise waits for Enter; closing it cancels, even while the checks run. It carries on

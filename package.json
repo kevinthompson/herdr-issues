@@ -3,16 +3,16 @@
   "type": "module",
   "scripts": {
     "test": "node --test --import ./test/support/register.js \"test/**/*.test.js\"",
-    "typecheck": "[ -f mod/gpui-kit.d.ts ] || herdr-app check \"$PWD/mod\"; tsc -p mod/jsconfig.json && tsc -p core/jsconfig.json",
-    "format": "prettier --write . bin/issues",
-    "format:check": "prettier --check . bin/issues",
+    "typecheck": "[ -f mod/gpui-kit.d.ts ] || herdr-app check \"$PWD/mod\"; tsc -p mod/jsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint .",
     "prepare": "simple-git-hooks",
-    "build:plugin-cli": "node scripts/build-plugin-cli.js",
-    "check:plugin-cli": "node scripts/build-plugin-cli.js --check",
     "build:mod-core": "node scripts/build-mod-core.js",
     "check:mod-core": "node scripts/build-mod-core.js --check",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:plugin-cli && npm run check:mod-core && npm test && scripts/check-shell"
+    "build:mod-cli": "node scripts/build-mod-cli.js",
+    "check:mod-cli": "node scripts/build-mod-cli.js --check",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:mod-core && npm run check:mod-cli && npm test && scripts/check-shell"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -26,5 +26,8 @@
   },
   "simple-git-hooks": {
     "pre-commit": "scripts/pre-commit"
+  },
+  "dependencies": {
+    "issues-cli": "github:kevinthompson/issues-cli#v1.0.0"
   }
 }

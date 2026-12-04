@@ -4,7 +4,6 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSy
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { fakeSecurityFolder, keychainPassword, saveKeychainPassword } from "./support/keychain.js";
 import { git, temporaryFolder } from "./support/repository.js";
 
 const repositoryFile = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -37,17 +36,22 @@ function createCheckout(path) {
   return path;
 }
 
-// A claude that logs each command and lists the plugin and the `marketplace` it came from while they're installed.
-function stubClaude(bin, log, marketplace = "kevinthompson") {
+// A claude that logs each command and, while they're installed, lists the issues@kevinthompson plugin and the
+// issues@herdr-issues plugin an earlier setup installed from the herdr-issues marketplace at `marketplacePath`.
+function stubClaude(bin, log, marketplacePath) {
   mkdirSync(bin, { recursive: true });
+  const marketplaces = JSON.stringify([
+    { name: "kevinthompson", installLocation: "/marketplaces/kevinthompson" },
+    { name: "herdr-issues", path: marketplacePath },
+  ]);
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
 echo "$*" >>"${log}"
 case "$*" in
-  "plugin list --json") [ -e "${log}.plugin" ] && echo '[{"id":"issues@${marketplace}"}]' || echo '[]' ;;
-  "plugin marketplace list --json") [ -e "${log}.plugin" ] && echo '[{"name":"${marketplace}","installLocation":"/somewhere"}]' || echo '[]' ;;
-  "plugin marketplace remove ${marketplace}") rm -f "${log}.plugin" ;;
+  "plugin list --json") [ -e "${log}.plugin" ] && echo '[{"id":"issues@kevinthompson"},{"id":"issues@herdr-issues"}]' || echo '[{"id":"issues@kevinthompson"}]' ;;
+  "plugin marketplace list --json") [ -e "${log}.plugin" ] && echo '${marketplaces}' || echo '[]' ;;
+  "plugin marketplace remove herdr-issues") rm -f "${log}.plugin" ;;
 esac
 `,
     { mode: 0o755 },
@@ -55,7 +59,8 @@ esac
   writeFileSync(`${log}.plugin`, "");
 }
 
-// A home folder with this checkout installed as setup leaves it, and a Herdr app home inside it.
+// A home folder with this checkout installed as setup leaves it, the issues CLI link and plugin an earlier setup
+// installed from it, the CLI's own settings, and a Herdr app home inside it.
 function installedHome(folder, { checkout } = {}) {
   const home = join(folder, "home");
   const appHome = join(home, ".config/herdr-app");
@@ -68,24 +73,20 @@ function installedHome(folder, { checkout } = {}) {
     global: { "cmd-k": "palette", ...modKeys.global },
     "mod:issues": modKeys["mod:issues"],
   });
-  const settings = join(home, ".config/issues/issues.json");
-  writeJson(settings, { repos: {} });
-  const linearKey = join(home, ".config/issues/linear.json");
-  writeJson(linearKey, { apiKey: "key" });
-  saveKeychainPassword("herdr-issues", "linear", "key", home);
+  const cliSettings = [join(home, ".config/issues/issues.json"), join(home, ".config/issues/linear.json")];
+  for (const file of cliSettings) writeJson(file, {});
+  const panelSettings = join(appHome, "issues-panel.json");
+  writeJson(panelSettings, { close: "auto" });
   writeJson(join(appHome, "data/issues/lists/one.json"), []);
   const bin = join(folder, "bin");
   const log = join(folder, "claude.log");
-  stubClaude(bin, log);
-  return { home, appHome, settings, linearKey, checkout, bin, log };
+  stubClaude(bin, log, checkout);
+  return { home, appHome, cliSettings, panelSettings, checkout, bin, log };
 }
 
-// The stand-in for security comes before /usr/bin, so uninstall never reaches the person's Keychain.
 const toolFolders = [
-  fakeSecurityFolder,
   ...new Set(["node", "git"].map((tool) => dirname(execFileSync("which", [tool], { encoding: "utf8" }).trim()))),
 ];
-const linearKeychainKey = (home) => keychainPassword("herdr-issues", "linear", home);
 
 const runUninstall = (checkout, { home, appHome, bin }) =>
   spawnSync(join(checkout, "uninstall"), {
@@ -131,7 +132,7 @@ const layoutWith = (...extra) => ({
   children: [{ id: "main" }, { id: "panel", children: [{ id: "panel-body" }] }, ...extra],
 });
 
-test("uninstall removes the links into the checkout, the mod's keys and the plugin", (t) => {
+test("uninstall removes the links into the checkout, the mod's keys and the plugin installed from the checkout", (t) => {
   const installed = installedHome(temporaryFolder(t));
 
   const result = runUninstall(installed.checkout, installed);
@@ -140,26 +141,22 @@ test("uninstall removes the links into the checkout, the mod's keys and the plug
   assert.equal(isLink(join(installed.appHome, "mods/issues")), false);
   assert.equal(isLink(join(installed.home, ".local/bin/issues")), false);
   assert.deepEqual(readJson(join(installed.appHome, "keys.json")), { global: { "cmd-k": "palette" } });
-  assert.match(
-    readFileSync(installed.log, "utf8"),
-    /plugin uninstall issues@kevinthompson\nplugin marketplace list --json\nplugin marketplace remove kevinthompson/,
-  );
+  const commands = readFileSync(installed.log, "utf8");
+  assert.match(commands, /plugin uninstall issues@herdr-issues\nplugin marketplace remove herdr-issues\n/);
+  assert.doesNotMatch(commands, /kevinthompson/);
+  assert.match(result.stdout, /Start a new Claude Code session to unload the plugin/);
   assert.equal(existsSync(installed.checkout), true);
 });
 
-test("uninstall removes the plugin and marketplace an earlier version installed from the checkout", (t) => {
-  const folder = temporaryFolder(t);
-  const installed = installedHome(folder);
-  stubClaude(installed.bin, installed.log, "herdr-issues");
+test("uninstall leaves the plugin when its herdr-issues marketplace isn't in this checkout", (t) => {
+  const installed = installedHome(temporaryFolder(t));
+  stubClaude(installed.bin, installed.log, "/elsewhere");
 
   const result = runUninstall(installed.checkout, installed);
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(
-    readFileSync(installed.log, "utf8"),
-    /plugin uninstall issues@herdr-issues\nplugin marketplace list --json\nplugin marketplace remove herdr-issues/,
-  );
-  assert.doesNotMatch(readFileSync(installed.log, "utf8"), /remove kevinthompson/);
+  assert.doesNotMatch(readFileSync(installed.log, "utf8"), /uninstall|remove/);
+  assert.doesNotMatch(result.stdout, /Claude Code session/);
 });
 
 test("uninstall leaves links into another checkout and keys the person rebound", (t) => {
@@ -178,7 +175,7 @@ test("uninstall leaves links into another checkout and keys the person rebound",
   assert.deepEqual(readJson(join(installed.appHome, "keys.json")), keys);
 });
 
-test("uninstall keeps the layouts, settings, Keychain key and cached data without a terminal and says how to remove them", (t) => {
+test("uninstall keeps the layouts, the panel's settings and cached data without a terminal and says how to remove them", (t) => {
   const installed = installedHome(temporaryFolder(t));
   const layout = layoutWith({ id: "issues-panel", type: "column", children: [issuesBlock] });
   writeJson(join(installed.appHome, "layouts/mine.json"), layout);
@@ -187,22 +184,17 @@ test("uninstall keeps the layouts, settings, Keychain key and cached data withou
 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readJson(join(installed.appHome, "layouts/mine.json")), layout);
-  assert.equal(existsSync(installed.settings), true);
-  assert.equal(existsSync(installed.linearKey), true);
+  assert.equal(existsSync(installed.panelSettings), true);
   assert.equal(existsSync(join(installed.appHome, "data/issues")), true);
-  assert.equal(linearKeychainKey(installed.home), "key");
   assert.match(
     result.stdout,
-    /Kept:\n- the Issues panel in .*mine\.json.*\n- the settings in .*; delete them with: rm .*issues\.json .*linear\.json\n/,
+    /Kept:\n- the Issues panel in .*mine\.json.*\n- the Issues panel's settings in .*issues-panel\.json; delete them with: rm .*issues-panel\.json\n- the cached lists and avatars in .*; delete them with: rm -r .*data\/issues/,
   );
-  assert.match(
-    result.stdout,
-    /\n- the Linear API key in the macOS Keychain; delete it with: security delete-generic-password -s herdr-issues -a linear\n- the cached lists and avatars in .*; delete them with: rm -r .*data\/issues/,
-  );
+  assert.doesNotMatch(result.stdout, /\.config\/issues/);
 });
 
 test(
-  "uninstall answered yes removes the panel from layouts, leaving their other nodes, and deletes settings, the Keychain key and data",
+  "uninstall answered yes removes the panel from layouts, leaving their other nodes, and deletes the panel's settings and data, never the CLI's",
   { skip: !python && "needs python3 for a pseudo-terminal" },
   (t) => {
     const installed = installedHome(temporaryFolder(t));
@@ -211,66 +203,15 @@ test(
       layoutWith({ id: "issues-panel", type: "column", children: [issuesBlock] }),
     );
 
-    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y", "y"]);
+    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y"]);
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(readJson(join(installed.appHome, "layouts/mine.json")), layoutWith());
-    assert.equal(existsSync(installed.settings), false);
-    assert.equal(existsSync(installed.linearKey), false);
+    assert.match(result.stdout, /Delete the Issues panel's settings \(.*issues-panel\.json\)\? \[y\/N\]/);
+    assert.equal(existsSync(installed.panelSettings), false);
     assert.equal(existsSync(join(installed.appHome, "data/issues")), false);
-    assert.equal(linearKeychainKey(installed.home), null);
-  },
-);
-
-test(
-  "uninstall answered yes also deletes the panel's issues-panel.json in Herdr's folder",
-  { skip: !python && "needs python3 for a pseudo-terminal" },
-  (t) => {
-    const installed = installedHome(temporaryFolder(t));
-    const panelSettings = join(installed.appHome, "issues-panel.json");
-    writeJson(panelSettings, { close: "auto" });
-
-    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y"]);
-
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /Delete the issues settings and Linear API key \(.*issues-panel\.json.*\)\?/);
-    assert.match(result.stdout, /Deleted .*\.config\/herdr-app\/issues-panel\.json/);
-    for (const deleted of [panelSettings, installed.settings, installed.linearKey])
-      assert.equal(existsSync(deleted), false);
-  },
-);
-
-test(
-  "uninstall answered yes also deletes the issues.json and linear.json an earlier version left in Herdr's folder",
-  { skip: !python && "needs python3 for a pseudo-terminal" },
-  (t) => {
-    const installed = installedHome(temporaryFolder(t));
-    const unmovedSettings = join(installed.appHome, "issues.json");
-    const unmovedKey = join(installed.appHome, "linear.json");
-    writeJson(unmovedSettings, { repos: {} });
-    writeJson(unmovedKey, { apiKey: "key" });
-
-    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y"]);
-
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /Deleted .*\.config\/herdr-app\/issues\.json/);
-    assert.match(result.stdout, /Deleted .*\.config\/herdr-app\/linear\.json/);
-    for (const deleted of [unmovedSettings, unmovedKey, installed.settings, installed.linearKey])
-      assert.equal(existsSync(deleted), false);
-  },
-);
-
-test(
-  "uninstall answered no keeps the Keychain key",
-  { skip: !python && "needs python3 for a pseudo-terminal" },
-  (t) => {
-    const installed = installedHome(temporaryFolder(t));
-
-    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "n", "y"]);
-
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(linearKeychainKey(installed.home), "key");
-    assert.match(result.stdout, /Delete the Linear API key from the macOS Keychain\? \[y\/N\]/);
+    for (const kept of installed.cliSettings) assert.equal(existsSync(kept), true);
+    assert.doesNotMatch(result.stdout, /\.config\/issues/);
   },
 );
 
@@ -295,14 +236,15 @@ test("uninstall run again reports there is nothing left to remove", (t) => {
   assert.match(result.stdout, /Nothing left to remove\.\n$/);
 });
 
-test("uninstall skips the plugin when claude isn't installed", (t) => {
+test("uninstall removes the mod without claude installed", (t) => {
   const folder = temporaryFolder(t);
   const installed = installedHome(folder);
 
   const result = runUninstall(installed.checkout, { ...installed, bin: join(folder, "no-bin") });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Skipped the Claude plugin: claude is not installed/);
+  assert.equal(isLink(join(installed.appHome, "mods/issues")), false);
+  assert.match(result.stdout, /Done\.\n$/);
 });
 
 test("uninstall deletes the install command's checkout last and finishes cleanly", (t) => {
@@ -331,24 +273,4 @@ test("uninstall refuses in a linked worktree and changes nothing", (t) => {
   assert.equal(isLink(join(installed.appHome, "mods/issues")), true);
   assert.equal(readFileSync(join(installed.appHome, "keys.json"), "utf8"), keys);
   assert.equal(existsSync(`${installed.log}.plugin`), true);
-});
-
-test("uninstall removes the CLI link and the plugin from a home without Herdr", (t) => {
-  const folder = temporaryFolder(t);
-  const home = join(folder, "home");
-  const appHome = join(home, ".config/herdr-app");
-  const checkout = createCheckout(join(folder, "clone"));
-  mkdirSync(join(home, ".local/bin"), { recursive: true });
-  symlinkSync(join(checkout, "bin/issues"), join(home, ".local/bin/issues"));
-  const bin = join(folder, "bin");
-  const log = join(folder, "claude.log");
-  stubClaude(bin, log);
-
-  const result = runUninstall(checkout, { home, appHome, bin });
-
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(isLink(join(home, ".local/bin/issues")), false);
-  assert.match(readFileSync(log, "utf8"), /plugin uninstall issues@kevinthompson\n/);
-  assert.equal(existsSync(appHome), false);
-  assert.match(result.stdout, /Done\./);
 });

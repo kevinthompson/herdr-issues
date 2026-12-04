@@ -2,14 +2,16 @@
 # Usage: ./uninstall
 #
 # Removes what setup installed from this checkout:
-#   - the $HERDR_APP_HOME/mods/issues and ~/.local/bin/issues links, when they point into this checkout
+#   - the $HERDR_APP_HOME/mods/issues link, and the ~/.local/bin/issues link earlier versions made, when they point
+#     into this checkout
 #   - the mod's keys in $HERDR_APP_HOME/keys.json still bound to the mod's actions
-#   - the issues@kevinthompson plugin and the kevinthompson marketplace, and the issues@herdr-issues plugin and
-#     herdr-issues marketplace earlier versions installed from a checkout
-# It asks before removing the Issues panel from personal layouts, the settings in ~/.config/issues/issues.json
-# and linear.json, which holds the Linear API key (and an earlier version's copies of both in ~/.config/herdr-app
-# not yet moved there), the panel's own settings in $HERDR_APP_HOME/issues-panel.json, a Linear API key an earlier version left in the macOS Keychain, and the cached lists and
-# avatars; the default answer is no, and without a terminal it keeps all four.
+#   - the issues@herdr-issues plugin and herdr-issues marketplace earlier versions installed, when the marketplace
+#     is in this checkout
+# It asks before removing the Issues panel from personal layouts, the panel's own settings in
+# $HERDR_APP_HOME/issues-panel.json, and the cached lists and avatars; the default answer is no, and without a
+# terminal it keeps all three. The issues CLI's settings and Linear API key in ~/.config/issues belong to the CLI
+# (github.com/kevinthompson/issues-cli), so it leaves them, as it leaves the CLI and the Claude plugin installed from
+# their own repositories.
 # Run from ~/.local/share/herdr-issues, where the install command keeps its checkout, it deletes that
 # checkout last; it leaves any other checkout in place.
 #
@@ -28,8 +30,8 @@ uninstall() {
   layouts_dir="$herdr_home/layouts"
   setup_json="$repo_root/scripts/setup-json.js"
   installed_checkout="$HOME/.local/share/herdr-issues"
-  local marketplaces=(kevinthompson herdr-issues)
-  local removed=0 kept=()
+  local checkout_marketplace=herdr-issues
+  local removed=0 plugin_removed=0 kept=()
 
   fail() {
     printf 'uninstall: %s\n' "$@" >&2
@@ -51,15 +53,13 @@ uninstall() {
   fi
 
   points_into_checkout() {
-    local target
-    target=$(readlink "$1")
-    [[ $target == "$repo_root" || $target == "$repo_root/"* ]]
+    [[ $1 == "$repo_root" || $1 == "$repo_root/"* ]]
   }
 
   remove_link() {
     local link=$1
     if [[ -L $link ]]; then
-      if points_into_checkout "$link"; then
+      if points_into_checkout "$(readlink "$link")"; then
         rm "$link"
         printf 'Removed %s\n' "$link"
         removed=1
@@ -91,24 +91,16 @@ uninstall() {
     claude plugin "$@" </dev/null
   }
 
-  remove_plugin() {
-    if ! command -v claude >/dev/null; then
-      printf 'Skipped the Claude plugin: claude is not installed\n'
-      return
+  remove_checkout_plugin() {
+    command -v claude >/dev/null || return 0
+    local path plugin=issues@$checkout_marketplace
+    path=$(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$checkout_marketplace")
+    [[ -n $path ]] && points_into_checkout "$path" || return 0
+    if claude_plugin list --json | node "$setup_json" plugin-installed "$plugin"; then
+      claude_plugin uninstall "$plugin"
     fi
-    local marketplace plugin any_found=""
-    for marketplace in "${marketplaces[@]}"; do
-      plugin=issues@$marketplace
-      if claude_plugin list --json | node "$setup_json" plugin-installed "$plugin"; then
-        claude_plugin uninstall "$plugin"
-        removed=1 any_found=1
-      fi
-      if [[ -n $(claude_plugin marketplace list --json | node "$setup_json" marketplace-path "$marketplace") ]]; then
-        claude_plugin marketplace remove "$marketplace"
-        removed=1 any_found=1
-      fi
-    done
-    [[ -n $any_found ]] || printf 'Skipped the Claude plugin: it is not installed\n'
+    claude_plugin marketplace remove "$checkout_marketplace"
+    removed=1 plugin_removed=1
   }
 
   # Answers no without asking when standard input isn't a terminal.
@@ -144,31 +136,15 @@ uninstall() {
     fi
   }
 
-  remove_settings() {
-    local files=() file
-    for file in "$HOME/.config/issues/issues.json" "$HOME/.config/issues/linear.json" "$herdr_home/issues-panel.json" "$herdr_home/issues.json" "$herdr_home/linear.json"; do
-      [[ -e $file ]] && files+=("$file")
-    done
-    ((${#files[@]})) || return 0
-    if confirm "Delete the issues settings and Linear API key (${files[*]})?"; then
-      rm -f "${files[@]}"
-      printf 'Deleted %s\n' "${files[@]}"
+  remove_panel_settings() {
+    local file="$herdr_home/issues-panel.json"
+    [[ -e $file ]] || return 0
+    if confirm "Delete the Issues panel's settings ($file)?"; then
+      rm -f "$file"
+      printf 'Deleted %s\n' "$file"
       removed=1
     else
-      kept+=("the settings in ${files[*]}; delete them with: rm ${files[*]}")
-    fi
-  }
-
-  remove_keychain_key() {
-    local item=(-s herdr-issues -a linear)
-    command -v security >/dev/null || return 0
-    security find-generic-password "${item[@]}" >/dev/null 2>&1 || return 0
-    if confirm "Delete the Linear API key from the macOS Keychain?"; then
-      security delete-generic-password "${item[@]}" >/dev/null
-      printf 'Deleted the Linear API key from the macOS Keychain\n'
-      removed=1
-    else
-      kept+=("the Linear API key in the macOS Keychain; delete it with: security delete-generic-password ${item[*]}")
+      kept+=("the Issues panel's settings in $file; delete them with: rm $file")
     fi
   }
 
@@ -187,10 +163,9 @@ uninstall() {
   remove_link "$mod_link"
   remove_link "$cli_link"
   remove_keys
-  remove_plugin
+  remove_checkout_plugin
   remove_panel_from_layouts
-  remove_settings
-  remove_keychain_key
+  remove_panel_settings
   remove_cached_data
 
   if [[ $repo_root == "$(cd "$installed_checkout" 2>/dev/null && pwd -P)" ]]; then
@@ -203,8 +178,10 @@ uninstall() {
     printf '\nKept:\n'
     printf -- '- %s\n' "${kept[@]}"
   fi
-  if ((removed)); then
+  if ((plugin_removed)); then
     printf '\nDone. Start a new Claude Code session to unload the plugin.\n'
+  elif ((removed)); then
+    printf '\nDone.\n'
   else
     printf '\nNothing left to remove.\n'
   fi

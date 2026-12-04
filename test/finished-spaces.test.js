@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { FinishedSpaces } from "../mod/finished-spaces.js";
-import { forgetLookups } from "../core/lookups.js";
+import { forgetLookups } from "issues-cli";
 import { defaults, stubHerdr } from "./support/herdr.js";
 import { writePanelSettings, writeSettings } from "./support/settings.js";
 import { commitFile, createRepository, git, temporaryFolder } from "./support/repository.js";
