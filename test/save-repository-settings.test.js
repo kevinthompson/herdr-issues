@@ -108,7 +108,7 @@ test("a value either file would refuse is not written", async (t) => {
     /isn't a poll, space name or worktree setting/,
   );
   await assert.rejects(saveRepositorySettings(repository, { worktreeSetup: 3 }), /worktreeSetup must be text/);
-  await assert.rejects(saveRepositorySettings(repository, { pollSeconds: 30 }), /isn't a worktree setup setting/);
+  await assert.rejects(saveRepositorySettings(repository, { pollSeconds: 30 }), /isn't a worktree setting/);
   assert.equal(readFileSync(settingsPath(), "utf8"), before);
   assert.equal(readFileSync(panelSettingsPath(), "utf8"), panelBefore);
 });
