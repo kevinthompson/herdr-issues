@@ -42,7 +42,7 @@ With Herdr installed, it also:
 - offers to add the Issues panel beside the side panel of one of your layouts, or of a new copy of Herdr's `main` layout. Herdr's shipped layouts can't be changed, so it never edits them;
 - when the layout with the Issues panel isn't the one Herdr shows, offers to switch to it, or says how to.
 
-The repository settings stay in `~/.config/herdr-app/issues.json` with or without Herdr.
+The repository settings stay in `~/.config/issues/issues.json` with or without Herdr.
 
 If you skipped the layout step or ran setup without a terminal, run `./setup` again, or follow the steps it printed.
 
@@ -97,7 +97,7 @@ The uninstall script removes:
 It asks before each of these, and keeps them unless you answer yes:
 
 - removing the Issues panel from your layouts that show it; Herdr's shipped layouts are never changed;
-- deleting `~/.config/herdr-app/issues.json`, each repository's tracker and merge settings, along with `linear.json` beside it, which holds your Linear API key;
+- deleting `~/.config/issues/issues.json`, each repository's tracker and merge settings, and an earlier version's `~/.config/herdr-app/issues.json` not yet moved there, along with `~/.config/herdr-app/linear.json`, which holds your Linear API key;
 - deleting a Linear API key an earlier version left in the macOS Keychain;
 - deleting the cached lists and avatars in `~/.config/herdr-app/data/issues/`.
 
