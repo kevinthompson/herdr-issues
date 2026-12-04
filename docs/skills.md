@@ -18,6 +18,8 @@ Run without arguments, it asks which tracker to use: a Linear team, GitHub Issue
 
 `clear <setting>` removes a setting, `--all` applies the approval settings and `worktreeFolder` to every repository, and `show` prints the current settings.
 
+It saves every setting with the [`issues config` commands](configuration.md#the-issues-config-command), which you can also run yourself.
+
 The settings only the panel uses, such as the command each new issue space runs and whether finished worktrees close, are [set in the panel's settings view](configuration.md#the-panels-settings).
 
 ```
