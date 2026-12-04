@@ -11,7 +11,6 @@ export default {
   "*.{json,md}": (files) => `prettier --write ${quoted(files)}`,
   // A function returning one command runs it once, however many files are staged, so the whole mod is type-checked once.
   "{core,mod}/**/*.js": () => "npm run typecheck",
-  "{bin/issues,cli/**/*.js,core/**/*.js,claude-plugin/bin/issues,package-lock.json}": () => "npm run check:plugin-cli",
   "{core/**/*.js,mod/host.js,mod/core.js,mod/core.d.ts,package-lock.json}": () => "npm run check:mod-core",
   "{mod/issues-cli.mjs,package-lock.json}": () => "npm run check:mod-cli",
   "**": (files) => {

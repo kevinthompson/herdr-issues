@@ -1,9 +1,0 @@
-{
-  "name": "issues",
-  "version": "3.8.0",
-  "description": "Plan, write and work issues tracked in Linear, in GitHub Issues or in a local Beads database.",
-  "author": {
-    "name": "Kevin Thompson",
-    "email": "email@kevinthompson.info"
-  }
-}
