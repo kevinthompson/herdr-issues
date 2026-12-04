@@ -771,8 +771,8 @@ export default class Issues extends View {
   // changes there are ignored.
   /** @param {Context} cx */
   watchAppFiles(cx) {
-    this.watchFiles(cx, appHome(), [settingsPath(), linearKeyPath()]);
-    this.watchFiles(cx, configFolder(), [changedStampPath()]);
+    this.watchFiles(cx, appHome(), [linearKeyPath()]);
+    this.watchFiles(cx, configFolder(), [settingsPath(), changedStampPath()]);
   }
 
   /** @param {Context} cx @param {string} folder @param {string[]} files */
