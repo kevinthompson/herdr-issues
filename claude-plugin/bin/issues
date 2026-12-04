@@ -224,6 +224,16 @@ var init_location = __esm({
   }
 });
 
+// mod/config-folder.js
+var configFolder;
+var init_config_folder = __esm({
+  "mod/config-folder.js"() {
+    "use strict";
+    init_herdr();
+    configFolder = () => `${home()}/.config/issues`;
+  }
+});
+
 // mod/issue.js
 var STATUSES, STATUS_LABELS, PRIORITIES, priorityRank, hasPullRequestOnBranch, UNSTARTED_STATUSES, isUnstarted, needsNewBranch, HOUR_MS, DAY_MS;
 var init_issue = __esm({
@@ -391,7 +401,7 @@ var init_problems = __esm({
       }
     };
     LINEAR_KEY_PAGE = "https://linear.app/settings/account/security";
-    LINEAR_KEY_FILE = "~/.config/herdr-app/linear.json";
+    LINEAR_KEY_FILE = "~/.config/issues/linear.json";
     LINEAR_KEY_VARIABLE = "LINEAR_API_KEY";
     LINEAR_KEY_FIX = `Create a personal API key in Linear under **Settings \u2192 Account \u2192 Security & access** (${LINEAR_KEY_PAGE}), paste it in the Issues panel's API key field and choose **Save key**, which keeps it in \`${LINEAR_KEY_FILE}\`. Or add it to that file yourself as \`"apiKey"\`, such as \`{ "apiKey": "lin_api_\u2026" }\`, or set \`` + LINEAR_KEY_VARIABLE + "` in your shell profile, then check again. A key in the file takes precedence over the variable.";
     ghMissing = async () => new SetupProblem(
@@ -471,6 +481,7 @@ async function keychainKey() {
 }
 async function readKeyFile() {
   const text2 = await readTextFile(linearKeyPath()).catch(noResult);
+  if (text2 === null && await moveUnmovedKeyFile()) return readKeyFile();
   try {
     const fields = JSON.parse(text2 ?? "{}");
     return { text: text2, fields: fields && typeof fields === "object" && !Array.isArray(fields) ? fields : {}, valid: true };
@@ -478,14 +489,28 @@ async function readKeyFile() {
     return { text: text2, fields: {}, valid: false };
   }
 }
-async function saveInKeyFile(apiKey, { text: text2, fields }) {
+async function run(command, args) {
+  const result = await exec(command, args);
+  if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
+}
+async function restrictKeyFile() {
   const path = linearKeyPath();
-  await exec("mkdir", ["-p", appHome()]);
-  await writeTextFile(path, `${JSON.stringify({ ...fields, apiKey }, null, 2)}
-`, text2);
   const restricted = await exec("chmod", ["600", path]);
   if (restricted.code !== 0)
     throw new Error(`Could not make ${path} readable only by you: ${restricted.stderr.trim()}`);
+}
+async function moveUnmovedKeyFile() {
+  if (await readTextFile(unmovedKeyPath()).catch(noResult) === null) return false;
+  await run("mkdir", ["-p", configFolder()]);
+  await run("mv", ["-n", unmovedKeyPath(), linearKeyPath()]);
+  await restrictKeyFile();
+  return true;
+}
+async function saveInKeyFile(apiKey, { text: text2, fields }) {
+  await run("mkdir", ["-p", configFolder()]);
+  await writeTextFile(linearKeyPath(), `${JSON.stringify({ ...fields, apiKey }, null, 2)}
+`, text2);
+  await restrictKeyFile();
 }
 async function keyVariable() {
   const result = await exec("sh", ["-c", ASK_FOR_KEY_VARIABLE, "sh", PRINT_KEY_VARIABLE]).catch(noResult);
@@ -788,11 +813,12 @@ async function linearTracker({ root: projectRoot, on }, setting2 = null) {
   };
   return tracker2;
 }
-var noResult, STATUS_LABELS2, API_URL, PAGE_SIZE, MAX_PAGES, RECENTLY_FINISHED, COMMENTS, VIEW_FILTER_TTL_MS, TEAM_TTL_MS, ISSUE_FIELDS, PAGE, MERGED_STATE, TRIAGE_STATE, openState, FINISHED_STATES, CANCELED_STATE, MY_ISSUES, TEAM_ISSUES, VIEW_FILTER, teamOrSubTeam, FILTERED_ISSUES_IN_STATE, TEAM_PROJECTS, ISSUE, TEAM_STATES, ASSIGNEE_AND_VIEWER, VIEWER, UPDATE, TEAM_LABELS, ADD_LABEL, REMOVE_LABEL, labelName, STATUS_TYPES, isReviewState, isMergedState, isFinished, viewId, linearKeyPath, KEYCHAIN_ITEM, FIELD, PRINT_KEY_VARIABLE, ASK_FOR_KEY_VARIABLE, cachedApiKey, readApiKey, PROJECT_STATUS_ORDER, asRankable, statusRank, cachedOriginRepoName, viewFilters, teams;
+var noResult, STATUS_LABELS2, API_URL, PAGE_SIZE, MAX_PAGES, RECENTLY_FINISHED, COMMENTS, VIEW_FILTER_TTL_MS, TEAM_TTL_MS, ISSUE_FIELDS, PAGE, MERGED_STATE, TRIAGE_STATE, openState, FINISHED_STATES, CANCELED_STATE, MY_ISSUES, TEAM_ISSUES, VIEW_FILTER, teamOrSubTeam, FILTERED_ISSUES_IN_STATE, TEAM_PROJECTS, ISSUE, TEAM_STATES, ASSIGNEE_AND_VIEWER, VIEWER, UPDATE, TEAM_LABELS, ADD_LABEL, REMOVE_LABEL, labelName, STATUS_TYPES, isReviewState, isMergedState, isFinished, viewId, linearKeyPath, unmovedKeyPath, KEYCHAIN_ITEM, FIELD, PRINT_KEY_VARIABLE, ASK_FOR_KEY_VARIABLE, cachedApiKey, readApiKey, PROJECT_STATUS_ORDER, asRankable, statusRank, cachedOriginRepoName, viewFilters, teams;
 var init_linear = __esm({
   "mod/trackers/linear.js"() {
     "use strict";
     init_herdr();
+    init_config_folder();
     init_location();
     init_lookups();
     init_issue();
@@ -863,7 +889,8 @@ var init_linear = __esm({
     isMergedState = (state) => /merged/i.test(state.name);
     isFinished = (state) => ["done", "canceled"].includes(statusOf(state));
     viewId = (url) => url.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop().split("-").pop();
-    linearKeyPath = () => `${appHome()}/linear.json`;
+    linearKeyPath = () => `${configFolder()}/linear.json`;
+    unmovedKeyPath = () => `${appHome()}/linear.json`;
     KEYCHAIN_ITEM = ["-s", "herdr-issues", "-a", "linear"];
     FIELD = "";
     PRINT_KEY_VARIABLE = `printf '${FIELD}%s${FIELD}' "$LINEAR_API_KEY"`;
@@ -1313,16 +1340,6 @@ var init_beads = __esm({
   }
 });
 
-// mod/config-folder.js
-var configFolder;
-var init_config_folder = __esm({
-  "mod/config-folder.js"() {
-    "use strict";
-    init_herdr();
-    configFolder = () => `${home()}/.config/issues`;
-  }
-});
-
 // mod/trackers/setting.js
 function parseSettings(text2) {
   try {
@@ -1331,15 +1348,15 @@ function parseSettings(text2) {
     throw settingsUnreadable(`issues.json isn't valid JSON: ${e.message ?? e}`);
   }
 }
-async function run(command, args) {
+async function run2(command, args) {
   const result = await exec(command, args);
   if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
 }
 async function readSettingsText() {
   const text2 = await readTextOrNull(settingsPath());
   if (text2 !== null || await readTextOrNull(unmovedSettingsPath()) === null) return text2;
-  await run("mkdir", ["-p", configFolder()]);
-  await run("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
+  await run2("mkdir", ["-p", configFolder()]);
+  await run2("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
   return readTextOrNull(settingsPath());
 }
 function checkPollSeconds(value, where) {
@@ -2048,7 +2065,7 @@ var init_pull_request_checks = __esm({
 });
 
 // cli/finish.js
-async function run2(command, args, cwd) {
+async function run3(command, args, cwd) {
   const result = await exec(command, args, { cwd }).catch((error) => ({
     code: null,
     stdout: "",
@@ -2062,7 +2079,7 @@ async function localMainBranch2(cwd) {
   return null;
 }
 async function pullRequestOf(branch2, cwd) {
-  const view = await run2("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
+  const view = await run3("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
   if (!view.ok) return null;
   try {
     return JSON.parse(view.out);
@@ -2129,7 +2146,7 @@ var init_finish = __esm({
     init_herdr();
     init_worktree();
     init_pull_request_checks();
-    git4 = (cwd, ...args) => run2("git", args, cwd);
+    git4 = (cwd, ...args) => run3("git", args, cwd);
     finishedBlock = (id, result) => ["---", "", `## \u2705 Session finished: ${id}`, "", result, "", "**This session is finished.**"].join("\n");
     finishInstructions = ({ id, result }) => [
       "End your final message with this block, set apart from everything above it:",
@@ -2562,14 +2579,14 @@ async function main([command, ...args]) {
     console.log(USAGE);
     return 0;
   }
-  const run3 = COMMANDS[command];
-  if (!run3) {
+  const run4 = COMMANDS[command];
+  if (!run4) {
     if (command) console.error(`issues: unknown command: ${command}`);
     console.error(USAGE);
     return EXIT_USAGE;
   }
   try {
-    return await run3(args) ?? 0;
+    return await run4(args) ?? 0;
   } catch (error) {
     console.error(error instanceof Refusal ? error.message : `issues: ${error.message}`);
     if (error.fix) console.error(error.fix);
