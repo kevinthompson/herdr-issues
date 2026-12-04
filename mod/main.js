@@ -1495,7 +1495,7 @@ export default class Issues extends View {
 
   // Opens the issue's worktree with issues worktree, then switches to the space already showing it, or opens one
   // nested under the repository's space running its worktreeCommand (issue-space.js). Returns an error message, or
-  // null. Without issues installed, the worktree dialog opens instead.
+  // null. Without node installed, the worktree dialog opens instead.
   /**
    * @param {Issue} issue
    * @returns {Promise<string | null>}
