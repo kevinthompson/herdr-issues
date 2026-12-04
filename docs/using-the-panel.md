@@ -26,7 +26,7 @@ Click an issue to open it in place of the list. Its status and priority are drop
 
 ## Starting work
 
-**Start** opens the issue's branch in a new worktree, shown as a Herdr space nested under the repository's space. The space's tab runs the repository's [`worktreeCommand`](configuration.md#worktreecommand), such as an agent given the issue, or opens a shell without one. **Continue** reopens an issue already in progress, and **Go to space** switches to the space that already shows it. A Claude session running `/issues:work` ends with a message when the work is finished and, as the repository's [`close`](configuration.md#close) setting says, asks whether to close the worktree or closes it.
+**Start** opens the issue's branch in a new worktree, shown as a Herdr space nested under the repository's space. The space's tab runs the repository's [`worktreeCommand`](configuration.md#worktreecommand), such as an agent given the issue, or opens a shell without one. **Continue** reopens an issue already in progress, and **Go to space** switches to the space that already shows it. A Claude session running `/issues:work` ends with a message when the work is finished, and the panel then offers to close the worktree or closes it, as the repository's [`close`](configuration.md#close) setting says.
 
 In a repository whose approved work merges locally (`onApproval` is `merge`), an issue whose worktree has commits main lacks and nothing uncommitted shows **Merge**, which merges its branch into main, marks the issue done and removes its worktree.
 

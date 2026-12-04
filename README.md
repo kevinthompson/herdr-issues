@@ -48,7 +48,7 @@ It asks before removing the panel from your layouts and deleting your settings a
 ## Further reading
 
 - [Installation](docs/installation.md): requirements, what the install command changes, updating, checking the mod loads and removing it.
-- [Configuration](docs/configuration.md): choosing a tracker, credentials and every `issues.json` setting.
+- [Configuration](docs/configuration.md): choosing a tracker, credentials, every `issues.json` setting and the panel's own settings.
 - [Using the panel](docs/using-the-panel.md): scopes and labels, an issue's detail view, starting work and removing a worktree.
 - [Claude skills](docs/skills.md): every `issues:*` skill and its arguments.
 - [Contributing](CONTRIBUTING.md): setting up for development, checking and committing a change, and recording the demo.
