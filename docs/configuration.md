@@ -12,7 +12,7 @@ For saved Linear views, a GitHub repository other than origin's, and the other o
 /issues:config
 ```
 
-It asks which tracker to use, checks the credentials it needs, and saves the choice in `~/.config/herdr-app/issues.json`, where the panel saves its choice too, keyed by the repository's main checkout so its worktrees share it. You can also name the tracker directly: `/issues:config linear <team key>` or `/issues:config github [owner/name]`.
+It asks which tracker to use, checks the credentials it needs, and saves the choice in `~/.config/issues/issues.json`, where the panel saves its choice too, keyed by the repository's main checkout so its worktrees share it. You can also name the tracker directly: `/issues:config linear <team key>` or `/issues:config github [owner/name]`.
 
 ## Credentials
 
@@ -35,7 +35,7 @@ Each tracker needs:
 
 ## The `issues.json` entry
 
-`~/.config/herdr-app/issues.json` holds one entry per repository under `repos`, keyed by the path of the repository's main checkout, with `~` for your home folder. The file holds no secrets; Linear's API key stays in `linear.json` beside it.
+`~/.config/issues/issues.json` holds one entry per repository under `repos`, keyed by the path of the repository's main checkout, with `~` for your home folder. The file holds no secrets; Linear's API key stays in `~/.config/herdr-app/linear.json`. An earlier version kept `issues.json` in `~/.config/herdr-app`; the first time the panel or the `issues` command reads the settings and finds the file only there, it moves it to `~/.config/issues`.
 
 ```json
 {
@@ -78,7 +78,7 @@ To find a view's URL, open the view in Linear, from **Views** in the sidebar or 
 
 There are two ways to add one:
 
-- **By hand**: add the name and URL to the entry's `views` in `~/.config/herdr-app/issues.json`.
+- **By hand**: add the name and URL to the entry's `views` in `~/.config/issues/issues.json`.
 - **With Claude**: in a Claude Code session in the repository, run `/issues:config view <name> <url>`, or `/issues:config view <url>` to have Claude read the view's name from Linear, or ask in plain words, such as "add this Linear view to the issues panel: <url>". `/issues:config view clear <name>` removes a view, and `/issues:config views` lists them.
 
 The panel watches `issues.json`, so it shows the change without a restart. Only Linear entries have views.

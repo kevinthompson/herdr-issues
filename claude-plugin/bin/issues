@@ -428,13 +428,13 @@ var init_problems = __esm({
     linearKeyInvalid = (store) => new SetupProblem(`Linear refused the API key in ${store}`, LINEAR_KEY_FIX, LINEAR_KEY_PROBLEM);
     badSetting = (message) => new SetupProblem(
       message,
-      "Fix the repository's entry in `~/.config/herdr-app/issues.json`, or choose a different tracker to replace it."
+      "Fix the repository's entry in `~/.config/issues/issues.json`, or choose a different tracker to replace it."
     );
     badApprovalSetting = (message) => new SetupProblem(
       message,
-      "Fix the repository's `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge` in `~/.config/herdr-app/issues.json`, then check again, or choose a tracker again to choose them anew."
+      "Fix the repository's `approval`, `onApproval`, `waitForChecks` and `pushAfterMerge` in `~/.config/issues/issues.json`, then check again, or choose a tracker again to choose them anew."
     );
-    settingsUnreadable = (message) => new SetupProblem(message, "Fix `~/.config/herdr-app/issues.json` so it's valid JSON, then check again.");
+    settingsUnreadable = (message) => new SetupProblem(message, "Fix `~/.config/issues/issues.json` so it's valid JSON, then check again.");
   }
 });
 
@@ -1313,6 +1313,16 @@ var init_beads = __esm({
   }
 });
 
+// mod/config-folder.js
+var configFolder;
+var init_config_folder = __esm({
+  "mod/config-folder.js"() {
+    "use strict";
+    init_herdr();
+    configFolder = () => `${home()}/.config/issues`;
+  }
+});
+
 // mod/trackers/setting.js
 function parseSettings(text2) {
   try {
@@ -1320,6 +1330,17 @@ function parseSettings(text2) {
   } catch (e) {
     throw settingsUnreadable(`issues.json isn't valid JSON: ${e.message ?? e}`);
   }
+}
+async function run(command, args) {
+  const result = await exec(command, args);
+  if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr.trim()}`);
+}
+async function readSettingsText() {
+  const text2 = await readTextOrNull(settingsPath());
+  if (text2 !== null || await readTextOrNull(unmovedSettingsPath()) === null) return text2;
+  await run("mkdir", ["-p", configFolder()]);
+  await run("mv", ["-n", unmovedSettingsPath(), settingsPath()]);
+  return readTextOrNull(settingsPath());
 }
 function checkPollSeconds(value, where) {
   if (value == null || typeof value === "number" && Number.isInteger(value) && value >= MIN_POLL_SECONDS) return;
@@ -1438,16 +1459,18 @@ async function resolveNameSettings(main3, setting2) {
   const defaultName = await repositoryName(main3, setting2).catch(() => repositoryName(main3, null));
   return { name: entry ?? defaultName, entry, defaultName };
 }
-var settingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, CLOSES, DEFAULT_CLOSE, RETIRED_CLOSE, closeChoice, DEFAULT_POLL_SECONDS, MIN_POLL_SECONDS, DEFAULT_UPDATE_CHECK_HOURS, MIN_UPDATE_CHECK_HOURS, expandHome, cachedSettings, readSettingsText, readSettings, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS, TOP_LEVEL_KEYS;
+var settingsPath, unmovedSettingsPath, TRACKERS, APPROVALS, DEFAULT_APPROVAL, ON_APPROVALS, DEFAULT_WAIT_FOR_CHECKS, DEFAULT_PUSH_AFTER_MERGE, RETIRED_MERGES, RETIRED_COMPLETES, CLOSES, DEFAULT_CLOSE, RETIRED_CLOSE, closeChoice, DEFAULT_POLL_SECONDS, MIN_POLL_SECONDS, DEFAULT_UPDATE_CHECK_HOURS, MIN_UPDATE_CHECK_HOURS, expandHome, cachedSettings, readTextOrNull, readSettings, readCheckedSettings, topLevelSettings, hasGitHubOrigin, RETIRED_MERGE_MEANINGS, defaultOnApproval, APPROVAL_KEYS, RETIRED_APPROVAL_KEYS, APPROVAL_QUESTION_KEYS, SETUP_KEYS, TOP_LEVEL_KEYS;
 var init_setting = __esm({
   "mod/trackers/setting.js"() {
     "use strict";
     init_herdr();
+    init_config_folder();
     init_location();
     init_lookups();
     init_github();
     init_problems();
-    settingsPath = () => `${appHome()}/issues.json`;
+    settingsPath = () => `${configFolder()}/issues.json`;
+    unmovedSettingsPath = () => `${appHome()}/issues.json`;
     TRACKERS = ["linear", "github", "beads"];
     APPROVALS = ["ask", "auto"];
     DEFAULT_APPROVAL = "ask";
@@ -1466,7 +1489,7 @@ var init_setting = __esm({
     MIN_UPDATE_CHECK_HOURS = 1;
     expandHome = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
     cachedSettings = cachedLookup();
-    readSettingsText = () => readTextFile(settingsPath()).catch(
+    readTextOrNull = (path) => readTextFile(path).catch(
       /** @returns {string} */
       () => null
     );
@@ -2025,7 +2048,7 @@ var init_pull_request_checks = __esm({
 });
 
 // cli/finish.js
-async function run(command, args, cwd) {
+async function run2(command, args, cwd) {
   const result = await exec(command, args, { cwd }).catch((error) => ({
     code: null,
     stdout: "",
@@ -2039,7 +2062,7 @@ async function localMainBranch2(cwd) {
   return null;
 }
 async function pullRequestOf(branch2, cwd) {
-  const view = await run("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
+  const view = await run2("gh", ["pr", "view", branch2, "--json", "state,url,headRefOid"], cwd);
   if (!view.ok) return null;
   try {
     return JSON.parse(view.out);
@@ -2106,7 +2129,7 @@ var init_finish = __esm({
     init_herdr();
     init_worktree();
     init_pull_request_checks();
-    git4 = (cwd, ...args) => run("git", args, cwd);
+    git4 = (cwd, ...args) => run2("git", args, cwd);
     finishedBlock = (id, result) => ["---", "", `## \u2705 Session finished: ${id}`, "", result, "", "**This session is finished.**"].join("\n");
     finishInstructions = ({ id, result }) => [
       "End your final message with this block, set apart from everything above it:",
@@ -2539,14 +2562,14 @@ async function main([command, ...args]) {
     console.log(USAGE);
     return 0;
   }
-  const run2 = COMMANDS[command];
-  if (!run2) {
+  const run3 = COMMANDS[command];
+  if (!run3) {
     if (command) console.error(`issues: unknown command: ${command}`);
     console.error(USAGE);
     return EXIT_USAGE;
   }
   try {
-    return await run2(args) ?? 0;
+    return await run3(args) ?? 0;
   } catch (error) {
     console.error(error instanceof Refusal ? error.message : `issues: ${error.message}`);
     if (error.fix) console.error(error.fix);

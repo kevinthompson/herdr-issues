@@ -6,9 +6,10 @@
 #   - the mod's keys in $HERDR_APP_HOME/keys.json still bound to the mod's actions
 #   - the issues@kevinthompson plugin and the kevinthompson marketplace, and the issues@herdr-issues plugin and
 #     herdr-issues marketplace earlier versions installed from a checkout
-# It asks before removing the Issues panel from personal layouts, the issues.json settings (and linear.json,
-# which holds the Linear API key), a Linear API key an earlier version left in the macOS Keychain, and
-# the cached lists and avatars; the default answer is no, and without a terminal it keeps all four.
+# It asks before removing the Issues panel from personal layouts, the settings in ~/.config/issues/issues.json
+# (and an earlier version's issues.json not yet moved there) and linear.json, which holds the Linear API key, a
+# Linear API key an earlier version left in the macOS Keychain, and the cached lists and avatars; the default
+# answer is no, and without a terminal it keeps all four.
 # Run from ~/.local/share/herdr-issues, where the install command keeps its checkout, it deletes that
 # checkout last; it leaves any other checkout in place.
 #
@@ -145,7 +146,7 @@ uninstall() {
 
   remove_settings() {
     local files=() file
-    for file in "$herdr_home/issues.json" "$herdr_home/linear.json"; do
+    for file in "$HOME/.config/issues/issues.json" "$herdr_home/issues.json" "$herdr_home/linear.json"; do
       [[ -e $file ]] && files+=("$file")
     done
     ((${#files[@]})) || return 0

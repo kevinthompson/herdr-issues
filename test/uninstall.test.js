@@ -68,14 +68,15 @@ function installedHome(folder, { checkout } = {}) {
     global: { "cmd-k": "palette", ...modKeys.global },
     "mod:issues": modKeys["mod:issues"],
   });
-  writeJson(join(appHome, "issues.json"), { repos: {} });
+  const settings = join(home, ".config/issues/issues.json");
+  writeJson(settings, { repos: {} });
   writeJson(join(appHome, "linear.json"), { apiKey: "key" });
   saveKeychainPassword("herdr-issues", "linear", "key", home);
   writeJson(join(appHome, "data/issues/lists/one.json"), []);
   const bin = join(folder, "bin");
   const log = join(folder, "claude.log");
   stubClaude(bin, log);
-  return { home, appHome, checkout, bin, log };
+  return { home, appHome, settings, checkout, bin, log };
 }
 
 // The stand-in for security comes before /usr/bin, so uninstall never reaches the person's Keychain.
@@ -185,8 +186,8 @@ test("uninstall keeps the layouts, settings, Keychain key and cached data withou
 
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readJson(join(installed.appHome, "layouts/mine.json")), layout);
-  for (const kept of ["issues.json", "linear.json", "data/issues"])
-    assert.equal(existsSync(join(installed.appHome, kept)), true);
+  assert.equal(existsSync(installed.settings), true);
+  for (const kept of ["linear.json", "data/issues"]) assert.equal(existsSync(join(installed.appHome, kept)), true);
   assert.equal(linearKeychainKey(installed.home), "key");
   assert.match(
     result.stdout,
@@ -212,9 +213,27 @@ test(
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(readJson(join(installed.appHome, "layouts/mine.json")), layoutWith());
-    for (const deleted of ["issues.json", "linear.json", "data/issues"])
+    assert.equal(existsSync(installed.settings), false);
+    for (const deleted of ["linear.json", "data/issues"])
       assert.equal(existsSync(join(installed.appHome, deleted)), false);
     assert.equal(linearKeychainKey(installed.home), null);
+  },
+);
+
+test(
+  "uninstall answered yes also deletes an issues.json an earlier version left in Herdr's folder",
+  { skip: !python && "needs python3 for a pseudo-terminal" },
+  (t) => {
+    const installed = installedHome(temporaryFolder(t));
+    const unmoved = join(installed.appHome, "issues.json");
+    writeJson(unmoved, { repos: {} });
+
+    const result = runUninstallInTerminal(installed.checkout, installed, ["y", "y", "y"]);
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /Deleted .*\.config\/herdr-app\/issues\.json/);
+    assert.equal(existsSync(unmoved), false);
+    assert.equal(existsSync(installed.settings), false);
   },
 );
 
