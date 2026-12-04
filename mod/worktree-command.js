@@ -3,7 +3,7 @@
 // command's <issueId> becomes $ISSUE_ID, which the tab's environment holds, so an ID such as #41 reaches the command
 // as text rather than shell syntax. Once the command exits, the tab carries on as a login shell.
 import { worktreeCommandTemplate } from "./trackers/setting.js";
-/** @import { Issue, Project } from "./trackers/index.js" */
+/** @import { Project } from "./trackers/index.js" */
 
 const ISSUE_ID_PLACEHOLDER = "<issueId>";
 const RUN_COMMAND = `ISSUE_ID=$2 "\${SHELL:-/bin/sh}" -lic "$1"; exec "\${SHELL:-/bin/sh}" -l`;
@@ -31,16 +31,3 @@ export async function worktreeCommandTab(project, issueId) {
   const template = project ? await worktreeCommandTemplate(project) : null;
   return template ? { argv: worktreeCommandArgv(template, issueId) } : {};
 }
-
-// The arguments that open the issue's branch with `issues worktree`, which runs the issue's worktreeCommand.
-/** @param {Issue} issue @param {{ spaceName: string, isNew?: boolean }} options */
-export const issuesWorktreeArgs = (issue, { spaceName, isNew }) => [
-  "worktree",
-  "--branch",
-  /** @type {string} */ (issue.branch),
-  ...(isNew ? ["--new"] : []),
-  "--name",
-  spaceName,
-  "--issue",
-  issue.id,
-];

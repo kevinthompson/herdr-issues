@@ -112,7 +112,8 @@ import { collapseState } from "./collapse.js";
 import { isSectionOpen, setSectionOpen } from "./open-sections.js";
 import { KeptSetups, untrackableView, notARepositoryView, emptyListView } from "./setup.js";
 import { SettingsView } from "./settings.js";
-import { worktreeCommandTab, issuesWorktreeArgs } from "./worktree-command.js";
+import { worktreeCommandTab } from "./worktree-command.js";
+import { openIssueSpace, ISSUES_WORKTREE_TIMEOUT_MS } from "./issue-space.js";
 import { openBehindArgs } from "./open-behind.js";
 import { stillWaitingForSpace } from "./opening-wait.js";
 import { Openings } from "./openings.js";
@@ -257,8 +258,6 @@ const SYNC_SPIN_MS = 1000;
 const NOT_A_REPOSITORY = "not-a-repository";
 const ON_ANOTHER_MACHINE = "The issues panel can't track issues for a folder on another machine.";
 
-// issues worktree sets up new checkouts, which can take minutes in a box app.
-const ISSUES_WORKTREE_TIMEOUT_MS = 10 * 60 * 1000;
 // issues worktree works on this computer's checkouts and needs the issue's branch.
 /**
  * @param {Issue} issue
@@ -1479,26 +1478,22 @@ export default class Issues extends View {
     });
   }
 
-  // Opens the issue's branch with issues worktree, which switches to the space already showing it, or opens one
-  // nested under the repository's space running its worktreeCommand. Returns an error message, or null.
-  // Without issues installed, the worktree dialog opens instead.
+  // Opens the issue's worktree with issues worktree, then switches to the space already showing it, or opens one
+  // nested under the repository's space running its worktreeCommand (issue-space.js). Returns an error message, or
+  // null. Without issues installed, the worktree dialog opens instead.
   /**
    * @param {Issue} issue
    * @returns {Promise<string | null>}
    */
   async openWithIssuesWorktree(issue) {
     const spaceName = await this.spaceName(issue);
-    const args = issuesWorktreeArgs(issue, { spaceName, isNew: needsNewBranch(issue) });
-    const result = await exec("issues", args, { cwd: this.project.root, timeout: ISSUES_WORKTREE_TIMEOUT_MS }).catch(
-      () => NONE,
-    );
-    if (!result) {
-      await this.openWorktreeDialog(issue, spaceName);
+    try {
+      const opened = await openIssueSpace(issue, this.project, { spaceName, isNew: needsNewBranch(issue) });
+      if (!opened) await this.openWorktreeDialog(issue, spaceName);
       return null;
+    } catch (/** @type {any} */ e) {
+      return `Could not open the worktree: ${e.message ?? e}`;
     }
-    if (result.code === 0) return null;
-    const lastLine = (result.stderr || result.stdout).trim().split("\n").pop();
-    return `Could not open the worktree: ${lastLine || `issues worktree exited with ${result.code}`}`;
   }
 
   /** @param {Issue} issue */
