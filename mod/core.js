@@ -42,9 +42,9 @@ var STATUS_LABELS = {
   canceled: "Canceled"
 };
 var PRIORITIES = ["None", "Urgent", "High", "Medium", "Low"];
-var STARTABLE_STATUSES = ["backlog", "todo"];
+var TRIAGED_UNSTARTED_STATUSES = ["backlog", "todo"];
 var FINISHED = ["done", "canceled"];
-var isStartable = (issue) => STARTABLE_STATUSES.includes(issue.status);
+var isTriagedUnstarted = (issue) => TRIAGED_UNSTARTED_STATUSES.includes(issue.status);
 var isUnblocked = (issue, done) => issue.blockedBy.every((id) => done.has(id));
 var GROUPS = [
   { id: "triage", label: "Triage", has: (issue) => issue.status === "triage" },
@@ -61,7 +61,7 @@ var GROUPS = [
     label: "Blocked",
     collapsed: true,
     loads: "backlog",
-    has: (issue, done) => isStartable(issue) && !isUnblocked(issue, done)
+    has: (issue, done) => isTriagedUnstarted(issue) && !isUnblocked(issue, done)
   },
   {
     id: "backlog",
@@ -180,10 +180,10 @@ var UNSTARTED_STATUSES = ["triage", "backlog", "todo"];
 var isUnstarted = (issue) => UNSTARTED_STATUSES.includes(issue.status);
 var needsNewBranch = (issue) => isUnstarted(issue) && !hasPullRequestOnBranch(issue);
 function canStartWork(issue, issues) {
-  return isStartable(issue) && unfinishedBlockers(issue, issues).length === 0;
+  return isUnstarted(issue) && unfinishedBlockers(issue, issues).length === 0;
 }
 function holdingBlockers(issue, issues) {
-  return isStartable(issue) ? unfinishedBlockers(issue, issues) : [];
+  return isUnstarted(issue) ? unfinishedBlockers(issue, issues) : [];
 }
 function blockedIssues(issue, issues) {
   return relations(issues).blocking.get(issue.id) ?? [];
