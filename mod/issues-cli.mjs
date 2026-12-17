@@ -2207,7 +2207,7 @@ async function pullRequestState({ id, branch: branch2, head, cwd, waitForChecks,
   const pullRequest = await pullRequestOf(branch2, cwd);
   if (!pullRequest) return { outstanding: [`${branch2} isn't merged into main and has no pull request.`] };
   if (pullRequest.state === "MERGED")
-    return { result: `Merged into main through ${pullRequest.url}; nothing is uncommitted.` };
+    return { outstanding: [], result: `Merged into main through ${pullRequest.url}; nothing is uncommitted.` };
   if (pullRequest.state !== "OPEN")
     return { outstanding: [`${branch2}'s pull request is ${pullRequest.state.toLowerCase()}: ${pullRequest.url}`] };
   const outstanding = [];
