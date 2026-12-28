@@ -22,6 +22,8 @@ When a tracker has more than one list of issues, a dropdown at the top of the pa
 
 ## An issue
 
+Each issue in the list shows its status as an icon before its ID. Click the icon to pick another status without opening the issue, for example to move a backlog issue to Todo.
+
 Click an issue to open it in place of the list. Its status and priority are dropdowns, task-list checkboxes in its description check off in place, and **Edit** turns the description into a Markdown editor. **Save** or **Cmd-S** writes it back to the tracker.
 
 ## Starting work

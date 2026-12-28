@@ -1,6 +1,6 @@
-// The lines of an issue row in the list. The top line holds the issue's ID, then its pills, with the work button at
-// the right; the ID truncates first, so the pills and the button stay on the line. The 11px lines beneath the title
-// each wrap their own items, and a line with nothing to show is left out.
+// The lines of an issue row in the list. The top line holds the issue's status, its ID, then its pills, with the
+// work button at the right; the ID truncates first, so the pills and the button stay on the line. The 11px lines
+// beneath the title each wrap their own items, and a line with nothing to show is left out.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
@@ -8,12 +8,13 @@ import { h_flex } from "gpui-base";
 /** @import { Theme } from "./menu.js" */
 
 /**
+ * @param {NativeElement} status
  * @param {string} id
  * @param {NativeElement[]} pills
  * @param {NativeElement | null} button
  * @param {Theme} t
  */
-export const idLine = (id, pills, button, t) =>
+export const idLine = (status, id, pills, button, t) =>
   h_flex()
     .gap(12)
     .items_center()
@@ -24,6 +25,7 @@ export const idLine = (id, pills, button, t) =>
         .gap(6)
         .items_center()
         .text_size(11)
+        .child(status)
         .child(div().min_w(0).truncate().text_color(t.accent).child(id))
         .children(pills),
     )

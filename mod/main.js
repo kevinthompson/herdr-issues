@@ -137,6 +137,7 @@ import { BranchIssues, tabNameRenames } from "./tab-names.js";
 import { FinishedSpaces } from "./finished-spaces.js";
 import { groupSpacing } from "./group-spacing.js";
 import { idLine, detailLines } from "./row-lines.js";
+import { statusButton } from "./status-button.js";
 
 /** @import { Context, AsyncContext, Color } from "gpui-kit" */
 /** @import { Issue, Tracker, Project, PullRequest } from "./core.js" */
@@ -1606,6 +1607,7 @@ export default class Issues extends View {
             { primary: false, compact: true },
           )
         : null;
+    const status = statusButton(issue, { writable, onClick: () => this.openFieldMenu("status", issue) }, t);
     const schedule = [
       ...(sla
         ? [div().text_color(t[SLA_COLORS[sla.risk]]).child([SLA_ICONS[sla.risk], sla.text].filter(Boolean).join(" "))]
@@ -1648,7 +1650,7 @@ export default class Issues extends View {
         this.openId = issue.id;
         cx.notify();
       })
-      .child(idLine(issue.id, pills, button, t).when(writable, (e) => e.min_h(COMPACT_BUTTON_HEIGHT_PX)))
+      .child(idLine(status, issue.id, pills, button, t).when(writable, (e) => e.min_h(COMPACT_BUTTON_HEIGHT_PX)))
       .child(div().whitespace_normal().child(issue.title))
       .when(Boolean(project), (e) =>
         e.child(
@@ -1659,6 +1661,14 @@ export default class Issues extends View {
       )
       .children(detailLines([schedule, labelChips(issue, t, { withProject: false }).slice(0, 3), links], t))
       .when(Boolean(issue.assignee), (e) => e.child(this.assignee(issue, t)));
+  }
+
+  /**
+   * @param {"status" | "priority"} field
+   * @param {Issue} issue
+   */
+  openFieldMenu(field, issue) {
+    openMenu(field, issue, this.project, this.tracker?.statuses);
   }
 
   // Whether a space shows the issue's worktree, and whether it is the active space.
@@ -2147,7 +2157,7 @@ export default class Issues extends View {
                 blocking: blockedIssues(issue, this.issues),
                 onBack: (cx) => this.back(cx),
                 onCollapse: (cx) => this.toggleCollapsed(cx),
-                onMenu: (field) => openMenu(field, issue, this.project, this.tracker?.statuses),
+                onMenu: (field) => this.openFieldMenu(field, issue),
                 labelsEditable: Boolean(this.tracker?.writable && (this.tracker.labels || issue.labels.length)),
                 onLabelsMenu: (cx) => this.openLabelsMenu(issue, cx),
                 onEdit: (cx) => this.edit(issue, cx),
