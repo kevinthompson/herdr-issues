@@ -511,7 +511,6 @@ export class TrackerSetup {
     cx.spawn(async (cx) => {
       try {
         await saveSetupChoices(this.main, setting);
-        this.forgetAnswers();
         this.onSaved(cx);
       } catch (/** @type {any} */ e) {
         this.saveProblem = e;
@@ -940,9 +939,9 @@ export class TrackerSetup {
 // Each repository's setup by its main checkout, kept while the panel shows other repositories so the person
 // resumes where they left off. Saving forgets it, so a later setup of the repository starts fresh.
 export class KeptSetups {
-  // onSaved(cx) runs once any repository's setup is saved.
+  // onSaved(setup, cx) runs once a repository's setup is saved and no longer kept.
   /**
-   * @param {(cx: Context) => void} onSaved
+   * @param {(setup: TrackerSetup, cx: Context) => void} onSaved
    */
   constructor(onSaved) {
     this.onSaved = onSaved;
@@ -959,7 +958,7 @@ export class KeptSetups {
     if (kept) return kept;
     const setup = new TrackerSetup(main, (cx) => {
       if (this.byMain.get(main) === setup) this.byMain.delete(main);
-      this.onSaved(cx);
+      this.onSaved(setup, cx);
     });
     this.byMain.set(main, setup);
     return setup;

@@ -14,7 +14,11 @@ export const defaults = {
   exec: shim.exec,
   spaces: () => [],
   panes: () => [],
+  agents: () => [],
   focused: () => null,
+  window: () => null,
+  notify: () => null,
+  nextCommand: () => new Promise(() => {}),
   layout: () => null,
   run: () => null,
   shared: () => undefined,
@@ -34,7 +38,11 @@ let current = { ...defaults };
 export const exec = (...args) => current.exec(...args);
 export const spaces = () => current.spaces();
 export const panes = () => current.panes();
+export const agents = () => current.agents();
 export const focused = () => current.focused();
+export const window = () => current.window();
+export const notify = (...args) => current.notify(...args);
+export const nextCommand = () => current.nextCommand();
 export const layout = () => current.layout();
 export const run = (...args) => current.run(...args);
 export const shared = (...args) => current.shared(...args);
@@ -49,7 +57,7 @@ export const settings = (...args) => current.settings(...args);
 export const updates = () => current.updates();
 export const watchFolder = (...args) => current.watchFolder(...args);
 
-// Replaces any of exec, spaces, panes, focused, layout, run, shared, setShared, terminals, hc, openOverlay, closeOverlay, props, theme, settings, updates and watchFolder until the test `t` ends.
+// Replaces any of exec, spaces, panes, agents, focused, window, notify, nextCommand, layout, run, shared, setShared, terminals, hc, openOverlay, closeOverlay, props, theme, settings, updates and watchFolder until the test `t` ends.
 export function stubHerdr(t, replacements) {
   current = { ...defaults, ...replacements };
   t.after(() => {

@@ -312,7 +312,7 @@ export default class Issues extends View {
     this.untrackedFolder = null;
     /** @type {Map<string, Shown>} */
     this.shownByContext = new Map();
-    this.keptSetups = new KeptSetups((/** @type {Context} */ cx) => this.refresh(cx));
+    this.keptSetups = new KeptSetups((setup, cx) => this.leaveSavedSetup(setup, cx));
     this.editing = null;
     this.saving = false;
     this.detailError = null;
@@ -495,6 +495,17 @@ export default class Issues extends View {
     });
     this.closeIssue();
     cx.notify();
+  }
+
+  // Shows the list, still loading, in place of a setup that was just saved. The panel may have moved on to another
+  // repository while it saved, whose view stays.
+  /**
+   * @param {TrackerSetup} saved
+   * @param {Context} cx
+   */
+  leaveSavedSetup(saved, cx) {
+    if (this.setup === saved) Object.assign(this, { setup: null, loaded: false });
+    this.refresh(cx);
   }
 
   /**
