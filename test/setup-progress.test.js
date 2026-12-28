@@ -88,7 +88,7 @@ test("saving a setup forgets it, so the repository's next setup starts fresh", a
   const main = join(temporaryFolder(t), "repo");
   mkdirSync(dirname(settingsPath()), { recursive: true });
   const saved = [];
-  const kept = new KeptSetups(() => saved.push(main));
+  const kept = new KeptSetups(({ main, step }) => saved.push({ main, step }));
   const setup = kept.forRepository(main);
   advance(setup, "auto", cx);
   setup.nextApproval(cx);
@@ -96,7 +96,8 @@ test("saving a setup forgets it, so the repository's next setup starts fresh", a
   await cx.settle();
 
   assert.equal(JSON.parse(readFileSync(settingsPath(), "utf8")).repos[main].tracker, "github");
-  assert.deepEqual(saved, [main]);
+  assert.deepEqual(saved, [{ main, step: "review" }]);
+  assert.equal(setup.step, "review");
   const next = kept.forRepository(main);
   assert.notEqual(next, setup);
   assert.equal(next.settingUp, false);
