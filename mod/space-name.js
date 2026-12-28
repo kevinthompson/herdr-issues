@@ -5,6 +5,7 @@
 // whether a space's session is working, waiting on the person or done are here too, for the panel (space-marks.js), and a new issue
 // space, which the panel opens, is named marked working from the start.
 /** @import { Project } from "./core.js" */
+import { exec } from "herdr";
 import { mainCheckout, repositoryName, trackerSetting } from "./core.js";
 import { spaceNameTemplate } from "./panel-settings.js";
 
@@ -12,6 +13,9 @@ import { spaceNameTemplate } from "./panel-settings.js";
 const ISSUE_ID = String.raw`[A-Z][A-Z0-9]*-\d+|#\d+`;
 /** @param {string} text */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A Beads ID is the repository's own prefix and a hash, such as notes-a1b, then a child's numbers, as in notes-a1b.2.
+/** @param {string} prefix */
+const beadsIdPattern = (prefix) => String.raw`${escapeRegExp(prefix)}-[a-z0-9]+(?:\.\d+)*`;
 /** @param {string} pattern */
 const atEndOfName = (pattern) => new RegExp(String.raw`(?:^|\s)${pattern}$`);
 
@@ -56,6 +60,18 @@ async function spaceTemplate(project) {
   return { template, repo };
 }
 
+// The prefix of the repository's Beads IDs, or null when it isn't tracked in Beads or `bd` can't give it.
+/**
+ * @param {Project} project
+ * @returns {Promise<string | null>}
+ */
+async function beadsPrefixOf(project) {
+  if (project.on || (await trackerSetting(project))?.tracker !== "beads") return null;
+  const root = await mainCheckout(project.root, project.on);
+  const { code, stdout } = await exec("bd", ["config", "get", "issue_prefix", "--json"], { cwd: root });
+  return code === 0 ? JSON.parse(stdout).value || null : null;
+}
+
 /**
  * @param {Project} project
  * @param {string} issueId
@@ -83,14 +99,15 @@ export async function panelIssueSpaceName(project, issueId) {
 // Undefined when the name doesn't end with one an issue's space would have.
 /**
  * @param {string} name
- * @param {{ template?: string | null, repo?: string }} [named]
+ * @param {{ template?: string | null, repo?: string, beadsPrefix?: string | null }} [named]
  * @returns {string | undefined}
  */
-export function issueIdInSpaceName(name, { template = null, repo = "" } = {}) {
-  const patterns = [`(${ISSUE_ID})`];
+export function issueIdInSpaceName(name, { template = null, repo = "", beadsPrefix = null } = {}) {
+  const issueIdPattern = beadsPrefix ? `${ISSUE_ID}|${beadsIdPattern(beadsPrefix)}` : ISSUE_ID;
+  const patterns = [`(${issueIdPattern})`];
   if (template?.includes("<issueId>")) {
     const [before, ...after] = template.split("<issueId>").map((part) => escapeRegExp(part.replaceAll("<repo>", repo)));
-    patterns.push(`${before}(${ISSUE_ID})${after.join("\\1")}`);
+    patterns.push(`${before}(${issueIdPattern})${after.join("\\1")}`);
   }
   for (const pattern of patterns) {
     const match = atEndOfName(pattern).exec(name);
@@ -104,6 +121,9 @@ export function issueIdInSpaceName(name, { template = null, repo = "" } = {}) {
  * @param {string} name
  */
 export async function issueIdOfSpace(project, name) {
-  const named = await spaceTemplate(project).catch(() => ({}));
-  return issueIdInSpaceName(name, named);
+  const [named, beadsPrefix] = await Promise.all([
+    spaceTemplate(project).catch(() => ({})),
+    beadsPrefixOf(project).catch(/** @returns {null} */ () => null),
+  ]);
+  return issueIdInSpaceName(name, { ...named, beadsPrefix });
 }
