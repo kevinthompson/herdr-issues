@@ -400,6 +400,36 @@ var badApprovalSetting = (message) => new SetupProblem(
 );
 var settingsUnreadable = (message) => new SetupProblem(message, "Fix `~/.config/issues/issues.json` so it's valid JSON, then check again.");
 
+// node_modules/issues-cli/core/trackers/kept-branches.js
+async function git(root, args) {
+  const result = await exec("git", args, { cwd: root }).catch(
+    /** @returns {ExecResult | null} */
+    () => null
+  );
+  return { ok: result?.code === 0, out: (result?.stdout ?? "").trim(), err: (result?.stderr ?? "").trim() };
+}
+async function existingBranches(root) {
+  const refs = await git(root, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]);
+  return new Set(refs.out.split("\n").map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, "")));
+}
+async function keptBranches(root) {
+  const { out } = await git(root, ["config", "--local", "--get-regexp", "^issues\\..*\\.branch$"]);
+  if (!out) return /* @__PURE__ */ new Map();
+  const existing = await existingBranches(root);
+  return new Map(
+    out.split("\n").map((line) => /^issues\.(.+)\.branch (.+)$/.exec(line)).filter((match) => match && existing.has(match[2])).map(([, id, branch]) => (
+      /** @type {[string, string]} */
+      [id, branch]
+    ))
+  );
+}
+async function keepBranch(root, id, branch) {
+  if (!branch || (await keptBranches(root)).has(id) || !(await existingBranches(root)).has(branch)) return;
+  const saved = await git(root, ["config", "--local", `issues.${id}.branch`, branch]);
+  if (!saved.ok)
+    throw new Error(`Couldn't record that ${id} is on ${branch}, so its title wasn't changed: ${saved.err}`);
+}
+
 // node_modules/issues-cli/core/trackers/labels.js
 function refuseUnknownLabels(names, known, place) {
   const unknown = names.filter((name) => !known.includes(name));
@@ -423,6 +453,13 @@ ${(issue.body ?? "").toLowerCase()}`;
     const inTitle = words.filter((word) => title.includes(word)).length;
     return { issue, index, inText, inTitle };
   }).filter(({ inText }) => inText > 0).sort((a, b) => b.inText - a.inText || b.inTitle - a.inTitle || a.index - b.index).slice(0, MAX_SEARCH_RESULTS).map(({ issue }) => issue);
+}
+
+// node_modules/issues-cli/core/trackers/stale-edit.js
+function refuseStaleEdit(issue, current2, { title, body }, place) {
+  if (!current2) throw new Error(`${issue.id} no longer exists`);
+  if (title !== void 0 && current2.title !== issue.title || body !== void 0 && current2.body !== issue.body)
+    throw new Error(`${issue.id} changed ${place} while you were editing it`);
 }
 
 // node_modules/issues-cli/core/trackers/github.js
@@ -476,7 +513,7 @@ function openIssueIds(nodes, repo) {
     (related) => related.repository.nameWithOwner === repo ? `#${related.number}` : `${related.repository.nameWithOwner}#${related.number}`
   );
 }
-function toIssue(node, repo) {
+function toIssue(node, repo, kept) {
   const pullRequests = node.closedByPullRequestsReferences.nodes.map((pullRequest) => ({
     url: pullRequest.url,
     title: pullRequest.title,
@@ -503,7 +540,7 @@ function toIssue(node, repo) {
     labelColors: Object.fromEntries(labels.map((label) => [label.name, `#${label.color}`])),
     blockedBy: openIssueIds(node.blockedBy.nodes, repo),
     blocks: node.blocking ? openIssueIds(node.blocking.nodes, repo) : null,
-    branch: open?.branch ?? suggestedBranch(node),
+    branch: open?.branch ?? kept.get(`#${node.number}`) ?? suggestedBranch(node),
     assignee: assignee ? assignee.name || assignee.login : "Unassigned",
     assigneeAvatar: assignee?.avatarUrl ?? null,
     assigneeLogins: node.assignees.nodes.map((each) => each.login),
@@ -594,12 +631,25 @@ async function githubTracker({ root: projectRoot, on }, setting) {
   ]);
   const editIssue = (issue, fields) => rest("PATCH", `issues/${issue.number}`, fields);
   const assignees = (issue, method, login) => rest(method, `issues/${issue.number}/assignees`, { "assignees[]": login });
-  async function get(id) {
+  async function toIssues(nodes) {
+    const kept = await keptBranches(root);
+    return nodes.map((node) => toIssue(node, repo, kept));
+  }
+  async function issueNode(id) {
     const number = issueNumber(id);
     if (!Number.isInteger(number)) return null;
     const answer = await graphql(ISSUE, { number }).catch(noResult);
-    const node = answer?.repository?.issue;
-    return node ? toIssue(node, repo) : null;
+    return answer?.repository?.issue ?? null;
+  }
+  async function get(id) {
+    const node = await issueNode(id);
+    return node ? (await toIssues([node]))[0] : null;
+  }
+  async function saveText(issue, { title, body }) {
+    const node = await issueNode(issue.id);
+    refuseStaleEdit(issue, node && (await toIssues([node]))[0], { title, body }, "on GitHub");
+    if (title !== void 0) await keepBranch(root, issue.id, suggestedBranch(node));
+    await editIssue(issue, { ...title !== void 0 && { title }, ...body !== void 0 && { body } });
   }
   async function labels() {
     const found = JSON.parse(
@@ -691,7 +741,7 @@ async function githubTracker({ root: projectRoot, on }, setting) {
         issuePages(ISSUES("OPEN", "CREATED_AT"), { pages: MAX_PAGES, size: PAGE_SIZE }),
         loads.has("done") || loads.has("canceled") ? issuePages(ISSUES("CLOSED", "UPDATED_AT"), { pages: 1, size: RECENTLY_CLOSED }) : []
       ]);
-      return lists.flat().map((node) => toIssue(node, repo));
+      return toIssues(lists.flat());
     },
     deferred: () => ["done", "canceled"],
     recentlyClosed: RECENTLY_CLOSED,
@@ -701,23 +751,14 @@ async function githubTracker({ root: projectRoot, on }, setting) {
       const wanted = searchedWords(words);
       if (!wanted.length) return [];
       const nodes = await issuePages(ISSUES("OPEN", "CREATED_AT", "body"), { pages: MAX_PAGES, size: PAGE_SIZE });
-      return bestMatches(
-        nodes.map((node) => toIssue(node, repo)),
-        wanted
-      );
+      return bestMatches(await toIssues(nodes), wanted);
     },
     labels,
-    // A new body only saves over the body `issue` was read with, so edits made on GitHub meanwhile are
-    // never overwritten. Priority and order have nowhere to go.
-    async update(issue, { status, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
+    // Priority and order have nowhere to go.
+    async update(issue, { status, title, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
       if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
       if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
-      if (body !== void 0) {
-        const current2 = await get(issue.id);
-        if (!current2) throw new Error(`${issue.id} no longer exists`);
-        if (current2.body !== issue.body) throw new Error(`${issue.id} changed on GitHub while you were editing it`);
-        await editIssue(issue, { body });
-      }
+      if (title !== void 0 || body !== void 0) await saveText(issue, { title, body });
       if (status !== void 0) await setStatus(issue, status);
     },
     // Claims an unassigned issue, reopening it if it was closed.
@@ -742,6 +783,7 @@ var DEFAULT_PUSH_AFTER_MERGE = false;
 var RETIRED_MERGES = ["auto", "review", "pull-request"];
 var RETIRED_COMPLETES = ["merged", "pull-request-open", "pull-request-passing"];
 var DEFAULT_WORKTREE_FOLDER = "~/.local/share/issues/worktrees";
+var DEFAULT_START_COMMAND = 'claude "/issues:work <issueId>"';
 var expandHome = (path) => path.startsWith("~/") ? `${home()}${path.slice(1)}` : path;
 var abbreviateHome = (path) => path.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
 function parseSettings(text) {
@@ -789,6 +831,8 @@ function checkApproval({ approval, onApproval, waitForChecks, pushAfterMerge, me
 function checkSharedSettings(settings, where) {
   if (settings?.worktreeFolder != null && typeof settings.worktreeFolder !== "string")
     throw badSetting(`${where} has a worktreeFolder that isn't text`);
+  if (settings?.startCommand != null && typeof settings.startCommand !== "string")
+    throw badSetting(`${where} has a startCommand that isn't text`);
   checkApproval(settings ?? {}, where);
 }
 var checkTopLevel = (settings) => checkSharedSettings(settings, "issues.json");
@@ -863,6 +907,10 @@ async function worktreeFolder(project) {
   const setting = await trackerSetting(project), settings = await topLevelSettings();
   return expandHome(setting?.worktreeFolder?.trim() || settings.worktreeFolder?.trim() || DEFAULT_WORKTREE_FOLDER);
 }
+async function startCommand(project) {
+  const setting = await trackerSetting(project), settings = await topLevelSettings();
+  return setting?.startCommand?.trim() || settings.startCommand?.trim() || DEFAULT_START_COMMAND;
+}
 async function repositoryName(main, setting) {
   if (setting?.tracker === "github") return (await githubRepository(main, setting)).split("/").pop();
   return main.split("/").pop();
@@ -914,14 +962,14 @@ async function saveApprovalSettings(main, { approval = null, onApproval = null, 
     return withValues(entry, { ...values, merge: null, complete: null });
   });
 }
-var REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder"];
+var REPOSITORY_KEYS = ["worktreeSetup", "worktreeFolder", "startCommand"];
 async function repositorySettings(project) {
   const setting = await trackerSetting(project);
   return { worktreeSetup: setting?.worktreeSetup?.trim() || null };
 }
 function checkRepositoryChanges(changes) {
   for (const [key, value] of Object.entries(changes)) {
-    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a worktree setting`);
+    if (!REPOSITORY_KEYS.includes(key)) throw badSetting(`${key} isn't a setting for one repository`);
     if (value != null && typeof value !== "string") throw badSetting(`${key} must be text`);
   }
 }
@@ -979,7 +1027,7 @@ async function removeView(main, name) {
     );
   });
 }
-var TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder"];
+var TOP_LEVEL_KEYS = [...APPROVAL_QUESTION_KEYS, "worktreeFolder", "startCommand"];
 async function saveTopLevelSettings(changes) {
   const unknown = Object.keys(changes).find((key) => !TOP_LEVEL_KEYS.includes(key));
   if (unknown) throw badSetting(`${unknown} isn't a setting for every repository`);
@@ -1039,7 +1087,7 @@ async function removeSettings(topLevelKeys, entryKeys) {
 }
 
 // node_modules/issues-cli/core/worktree.js
-async function git(cwd, args, on) {
+async function git2(cwd, args, on) {
   const result = await exec("git", args, { cwd, on }).catch(
     /** @returns {ExecResult | null} */
     () => null
@@ -1047,7 +1095,7 @@ async function git(cwd, args, on) {
   return { ok: result?.code === 0, out: (result?.stdout ?? "").trim(), err: (result?.stderr ?? "").trim() };
 }
 async function checkouts(root, on) {
-  const listing = await git(root, ["worktree", "list", "--porcelain"], on);
+  const listing = await git2(root, ["worktree", "list", "--porcelain"], on);
   if (!listing.ok) return [];
   return listing.out.split(/\n\n+/).map((block) => ({
     path: /^worktree (.*)$/m.exec(block)?.[1],
@@ -1063,7 +1111,7 @@ async function worktreeFor(branch, { root, on }) {
 }
 async function isLinkedWorktree(folder, on) {
   if (!folder) return false;
-  const revParse = (option) => git(folder, ["rev-parse", "--path-format=absolute", option], on);
+  const revParse = (option) => git2(folder, ["rev-parse", "--path-format=absolute", option], on);
   const [top, common] = await Promise.all([revParse("--show-toplevel"), revParse("--git-common-dir")]);
   return top.ok && common.ok && common.out !== `${top.out}/.git`;
 }
@@ -1073,7 +1121,7 @@ async function repositoryState(issues, { root, on }) {
   const [main, ...linked] = await checkouts(root, on);
   if (!main || !MAIN_BRANCHES.includes(main.branch)) return null;
   const worktrees = linked.map((checkout) => ({ ...checkout, on }));
-  const mergedBranches = await git(main.path, ["branch", "--merged", "HEAD", "--format=%(refname:short)"], on);
+  const mergedBranches = await git2(main.path, ["branch", "--merged", "HEAD", "--format=%(refname:short)"], on);
   const merged = new Set(lines(mergedBranches.out));
   const checkedOut = /* @__PURE__ */ new Set([main.branch, ...linked.map((checkout) => checkout.branch)]);
   const mergedFinished = issues.filter((issue) => issue.status === "done" && merged.has(issue.branch) && !checkedOut.has(issue.branch)).map((issue) => issue.branch);
@@ -1081,13 +1129,13 @@ async function repositoryState(issues, { root, on }) {
 }
 async function deleteMergedBranches(branches, { main, on }) {
   const deleted = [];
-  for (const branch of branches) if ((await git(main.path, ["branch", "-d", branch], on)).ok) deleted.push(branch);
+  for (const branch of branches) if ((await git2(main.path, ["branch", "-d", branch], on)).ok) deleted.push(branch);
   return deleted;
 }
 async function isMergedInto(repo, base, on) {
   const [mergedTree, baseTree] = await Promise.all([
-    git(repo.top, ["merge-tree", "--write-tree", base, "HEAD"], on),
-    git(repo.top, ["rev-parse", `${base}^{tree}`], on)
+    git2(repo.top, ["merge-tree", "--write-tree", base, "HEAD"], on),
+    git2(repo.top, ["rev-parse", `${base}^{tree}`], on)
   ]);
   return mergedTree.ok && baseTree.ok && mergedTree.out.split("\n")[0] === baseTree.out;
 }
@@ -1107,23 +1155,23 @@ async function completingPullRequest(repo, branch, on) {
   }
 }
 async function branchState(repo, on) {
-  const branch = (await git(repo.top, ["branch", "--show-current"], on)).out;
+  const branch = (await git2(repo.top, ["branch", "--show-current"], on)).out;
   if (!branch) return null;
-  const hasOrigin = (await git(repo.top, ["remote", "get-url", "origin"], on)).ok;
+  const hasOrigin = (await git2(repo.top, ["remote", "get-url", "origin"], on)).ok;
   let remoteBase = null;
   if (hasOrigin) {
-    const head = await git(repo.top, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], on);
+    const head = await git2(repo.top, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], on);
     remoteBase = head.ok ? head.out : "origin/main";
   }
   const existing = async (refs) => {
-    const found = await Promise.all(refs.map((ref) => git(repo.top, ["rev-parse", "--verify", "--quiet", ref], on)));
+    const found = await Promise.all(refs.map((ref) => git2(repo.top, ["rev-parse", "--verify", "--quiet", ref], on)));
     return refs.filter((_ref, index) => found[index].ok);
   };
   const firstHolding = async (bases2) => {
     const merged = await Promise.all(bases2.map((base) => isMergedInto(repo, base, on)));
     return bases2.find((_base, index) => merged[index]) ?? null;
   };
-  const countUnpushed = async () => hasOrigin ? Number((await git(repo.top, ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], on)).out) || 0 : null;
+  const countUnpushed = async () => hasOrigin ? Number((await git2(repo.top, ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], on)).out) || 0 : null;
   const localBases = await existing(remoteBase ? [remoteBase.slice("origin/".length)] : MAIN_BRANCHES);
   const mergedLocally = await firstHolding(localBases);
   if (mergedLocally) {
@@ -1131,7 +1179,7 @@ async function branchState(repo, on) {
     return { branch, bases: bases2, mergedInto: mergedLocally, unpushed: await countUnpushed(), pullRequest: null };
   }
   const pullRequestLookup = completingPullRequest(repo, branch, on);
-  if (remoteBase) await git(repo.top, ["fetch", "-q", "origin", remoteBase.slice("origin/".length)], on);
+  if (remoteBase) await git2(repo.top, ["fetch", "-q", "origin", remoteBase.slice("origin/".length)], on);
   const remoteBases = await existing(remoteBase ? [remoteBase] : []);
   const bases = [...localBases, ...remoteBases];
   return {
@@ -1273,6 +1321,7 @@ var BLOCKING_RELATIONS = `query($id: String!) { issue(id: $id) {
   inverseRelations(first: 100) { nodes { id type issue { id } } } } }`;
 var CREATE_COMMENT = `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`;
 var labelName = (label) => label.parent ? `${label.parent.name} > ${label.name}` : label.name;
+var labelPartsOf = (label) => label.parent ? { group: label.parent.name, value: label.name } : null;
 var STATUS_TYPES = {
   triage: ["triage"],
   backlog: ["backlog"],
@@ -1435,11 +1484,11 @@ async function request(apiKey, query, variables, store = LINEAR_KEY_FILE) {
   if (!response.ok) throw new Error(`Linear answered ${response.status}`);
   return json.data;
 }
-function workBranch(node, pullRequests, repoName) {
+function workBranch(node, pullRequests, repoName, kept) {
   const open = pullRequests.find(
     (pullRequest) => pullRequest.repo === repoName && pullRequest.branch && !["merged", "closed"].includes(pullRequest.status)
   );
-  return open?.branch ?? (node.branchName || null);
+  return open?.branch ?? kept.get(node.identifier) ?? (node.branchName || null);
 }
 var cachedOriginRepoName = cachedLookup();
 function originRepoName(root) {
@@ -1457,7 +1506,7 @@ function oldestFirst(comments) {
     body: comment.body.trim()
   })).sort((a, b) => a.created.localeCompare(b.created));
 }
-function toIssue2(node, repoName) {
+function toIssue2(node, repoName, kept) {
   const pullRequests = pullRequestsOf(node.attachments);
   return {
     id: node.identifier,
@@ -1470,13 +1519,13 @@ function toIssue2(node, repoName) {
     labels: node.labels.nodes.map(labelName),
     labelColors: Object.fromEntries(node.labels.nodes.map((label) => [labelName(label), label.color])),
     labelParts: Object.fromEntries(
-      node.labels.nodes.filter((label) => label.parent).map((label) => [labelName(label), { group: label.parent.name, value: label.name }])
+      node.labels.nodes.filter((label) => label.parent).map((label) => [labelName(label), labelPartsOf(label)])
     ),
     project: node.project ? { id: node.project.id, name: node.project.name, color: node.project.color } : null,
     // Linear keeps finished blockers as relations; only the unfinished ones still block.
     blockedBy: node.inverseRelations.nodes.filter((relation) => relation.type === "blocks" && !isFinished(relation.issue.state)).map((relation) => relation.issue.identifier),
     blocks: node.relations ? node.relations.nodes.filter((relation) => relation.type === "blocks" && !isFinished(relation.relatedIssue.state)).map((relation) => relation.relatedIssue.identifier) : null,
-    branch: workBranch(node, pullRequests, repoName),
+    branch: workBranch(node, pullRequests, repoName, kept),
     assigneeId: node.assignee?.id ?? null,
     assignee: node.assignee?.name ?? "Unassigned",
     assigneeAvatar: node.assignee?.avatarUrl ?? null,
@@ -1591,14 +1640,22 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     if (!state) throw new Error(`${issue.id}'s team has no ${STATUS_LABELS2[status] ?? status} state`);
     return state.id;
   }
-  async function get(id) {
+  async function toIssues(nodes) {
+    const kept = await keptBranches(root);
+    return nodes.map((node) => toIssue2(node, repoName, kept));
+  }
+  async function issueNode(id) {
     const { issue } = await linear(ISSUE2, { id }).catch(() => ({
       issue: (
         /** @type {LinearIssueNode | null} */
         null
       )
     }));
-    return issue ? toIssue2(issue, repoName) : null;
+    return issue;
+  }
+  async function get(id) {
+    const node = await issueNode(id);
+    return node ? (await toIssues([node]))[0] : null;
   }
   const labelsByTeam = /* @__PURE__ */ new Map();
   function labelsOf(team) {
@@ -1611,7 +1668,7 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
           data.team.labels
         )
       ).then(
-        (nodes) => nodes.filter((label) => !label.isGroup).map((label) => ({ id: label.id, name: labelName(label) }))
+        (nodes) => nodes.filter((label) => !label.isGroup).map((label) => ({ id: label.id, name: labelName(label), parts: labelPartsOf(label) }))
       );
       labels.catch(() => labelsByTeam.delete(team));
       labelsByTeam.set(team, labels);
@@ -1626,8 +1683,8 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
       `${issue.id}'s team`
     );
     const labelId = (name) => labels.find((label) => label.name === name).id;
-    for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
     for (const name of removeLabels) await linear(REMOVE_LABEL, { id: issue.linearId, labelId: labelId(name) });
+    for (const name of addLabels) await linear(ADD_LABEL, { id: issue.linearId, labelId: labelId(name) });
   }
   async function foundIssues(ids) {
     const issues = await Promise.all(ids.map(get));
@@ -1690,10 +1747,7 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
       ]
     };
     const nodes = await allPages(FILTERED_ISSUES_WITH_BODIES, { filter }, (data) => data.issues);
-    return bestMatches(
-      nodes.map((node) => toIssue2(node, repoName)),
-      wanted
-    );
+    return bestMatches(await toIssues(nodes), wanted);
   }
   const tracker = {
     kind: "linear",
@@ -1706,24 +1760,29 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
     // `loads` names the deferred groups to list too, such as those a client shows expanded.
     async list(scopeId, loads = /* @__PURE__ */ new Set()) {
       const scope = findScope(scopes, scopeId)?.scope ?? scopes[0];
-      return (await issuesIn(scope.id, loads)).map((node) => toIssue2(node, repoName));
+      return toIssues(await issuesIn(scope.id, loads));
     },
     deferred: (scopeId) => deferredGroups((findScope(scopes, scopeId)?.scope ?? scopes[0]).id),
     get,
     search,
-    async labels() {
-      return (await labelsOf(repo.teamKey)).map((label) => label.name);
+    async labels(issue) {
+      return (await labelsOf(issue?.teamId ?? repo.teamKey)).map((label) => label.name);
+    },
+    async labelParts(issue) {
+      const grouped = (await labelsOf(issue.teamId)).filter((label) => label.parts);
+      return Object.fromEntries(grouped.map((label) => [label.name, label.parts]));
     },
     async viewerId() {
       return (await linear(VIEWER, {})).viewer.id;
     },
-    // A new body only saves over the description `issue` was read with, so edits made in Linear
+    // A new title or body only saves over the one `issue` was read with, so edits made in Linear
     // meanwhile are never overwritten.
     async update(issue, fields) {
       const {
         status,
         priority,
         order,
+        title,
         body,
         addLabels = [],
         removeLabels = [],
@@ -1735,11 +1794,14 @@ async function linearTracker({ root: projectRoot, on }, setting = null) {
       if (status !== void 0) input.stateId = await stateFor(issue, status);
       if (priority !== void 0) input.priority = priority;
       if (order !== void 0) input.sortOrder = order;
-      if (body !== void 0) {
-        const current2 = await get(issue.id);
-        if (!current2) throw new Error(`${issue.id} no longer exists`);
-        if (current2.body !== issue.body) throw new Error(`${issue.id} changed in Linear while you were editing it`);
-        input.description = body;
+      if (title !== void 0 || body !== void 0) {
+        const node = await issueNode(issue.id);
+        refuseStaleEdit(issue, node && (await toIssues([node]))[0], { title, body }, "in Linear");
+        if (title !== void 0) {
+          await keepBranch(root, issue.id, node.branchName);
+          input.title = title;
+        }
+        if (body !== void 0) input.description = body;
       }
       if (Object.keys(input).length) await linear(UPDATE, { id: issue.linearId, input });
     },
@@ -1828,6 +1890,10 @@ async function publishOpenIssue(root, issue, source) {
     throw e;
   }
 }
+function republishOpenIssue(root, issue, source) {
+  publishedOpenIssue = void 0;
+  return publishOpenIssue(root, issue, source);
+}
 async function readSharedContext(repo) {
   const [scope, open] = await Promise.all([readJson(scopePath(repo)), readJson(openIssuePath())]);
   return {
@@ -1845,15 +1911,15 @@ var MergeRefusal = class extends Error {
 };
 var MergedWithProblems = class extends Error {
 };
-async function git2(cwd, args, on) {
+async function git3(cwd, args, on) {
   const result = await exec("git", args, { cwd, on }).catch(
     /** @returns {ExecResult | null} */
     () => null
   );
   return { ok: result?.code === 0, out: (result?.stdout ?? "").trim(), err: (result?.stderr ?? "").trim() };
 }
-var changedFiles = async (path, on, { untracked }) => (await git2(path, ["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`], on)).out;
-var commitsMainLacks = async (main, branch, on) => Number((await git2(main.path, ["rev-list", "--count", `${main.branch}..${branch}`], on)).out) || 0;
+var changedFiles = async (path, on, { untracked }) => (await git3(path, ["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`], on)).out;
+var commitsMainLacks = async (main, branch, on) => Number((await git3(main.path, ["rev-list", "--count", `${main.branch}..${branch}`], on)).out) || 0;
 async function canOfferMerge(branch, project) {
   if (!branch || project.on != null) return false;
   const { onApproval } = await approvalSettings(project).catch(() => ({
@@ -1871,7 +1937,7 @@ async function canOfferMerge(branch, project) {
 }
 async function localMainBranch(path, on) {
   for (const branch of MAIN_BRANCHES)
-    if ((await git2(path, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], on)).ok) return branch;
+    if ((await git3(path, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], on)).ok) return branch;
   return null;
 }
 async function mergeableMain(branch, project) {
@@ -1891,7 +1957,7 @@ async function mergeableMain(branch, project) {
   if (await changedFiles(main.path, on, { untracked: false })) {
     throw new MergeRefusal(`The main checkout (${main.path}) has uncommitted changes.`);
   }
-  if (!(await git2(main.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], on)).ok) {
+  if (!(await git3(main.path, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], on)).ok) {
     throw new MergeRefusal(`There is no local branch ${branch}.`);
   }
   const worktree = linked.find((checkout) => checkout.branch === branch);
@@ -1910,7 +1976,7 @@ async function checkMerge(issue, project) {
   const { branch } = issue;
   if (!branch) throw new MergeRefusal(`${issue.id} has no branch.`);
   const main = await mergeableMain(branch, project);
-  const trialMerge = await git2(
+  const trialMerge = await git3(
     main.path,
     ["merge-tree", "--write-tree", "--name-only", "--no-messages", main.branch, branch],
     project.on
@@ -1923,18 +1989,18 @@ async function mergeIssue(issue, tracker, project, announceChange = touchChanged
   const { branch } = issue, { on } = project;
   const main = await checkMerge(issue, project);
   if (main.switchFrom) {
-    const switched = await git2(main.path, ["switch", "-q", main.branch], on);
+    const switched = await git3(main.path, ["switch", "-q", main.branch], on);
     if (!switched.ok)
       throw new MergeRefusal(`Could not switch the main checkout to ${main.branch}: ${switched.err.split("\n").pop()}`);
   }
-  const merged = await git2(main.path, ["merge", "--no-ff", "--no-edit", "-m", `Merge branch '${branch}'`, branch], on);
+  const merged = await git3(main.path, ["merge", "--no-ff", "--no-edit", "-m", `Merge branch '${branch}'`, branch], on);
   if (!merged.ok) {
-    const conflicts = (await git2(main.path, ["diff", "--name-only", "--diff-filter=U"], on)).out.split("\n").filter(Boolean);
-    await git2(main.path, ["merge", "--abort"], on);
-    if (main.switchFrom) await git2(main.path, ["switch", "-q", main.switchFrom], on);
+    const conflicts = (await git3(main.path, ["diff", "--name-only", "--diff-filter=U"], on)).out.split("\n").filter(Boolean);
+    await git3(main.path, ["merge", "--abort"], on);
+    if (main.switchFrom) await git3(main.path, ["switch", "-q", main.switchFrom], on);
     throw uncleanMerge(branch, main, conflicts, merged.err);
   }
-  const needsVerifying = !(await git2(main.path, ["diff", "--quiet", branch, "HEAD"], on)).ok;
+  const needsVerifying = !(await git3(main.path, ["diff", "--quiet", branch, "HEAD"], on)).ok;
   if (needsVerifying) return { mainBranch: main.branch, pushed: false, needsVerifying };
   return { ...await markDoneAndPush(issue, tracker, project, main, announceChange), needsVerifying };
 }
@@ -1946,7 +2012,7 @@ async function finishVerifiedMerge(issue, tracker, project, announceChange = tou
   if (!MAIN_BRANCHES.includes(main.branch)) {
     throw new MergeRefusal(`The main checkout (${main.path}) is on ${main.branch ?? "a detached HEAD"}, not main.`);
   }
-  if (!(await git2(main.path, ["merge-base", "--is-ancestor", `refs/heads/${branch}`, main.branch], on)).ok)
+  if (!(await git3(main.path, ["merge-base", "--is-ancestor", `refs/heads/${branch}`, main.branch], on)).ok)
     throw new MergeRefusal(`${branch} isn't merged into ${main.branch} yet: merge it first.`);
   return markDoneAndPush(issue, tracker, project, main, announceChange);
 }
@@ -1968,9 +2034,9 @@ async function markDoneAndPush(issue, tracker, project, main, announceChange) {
   return { mainBranch: main.branch, pushed: pushAfterMerge };
 }
 async function pushMain(main, on) {
-  const remote = (await git2(main.path, ["config", "--get", `branch.${main.branch}.remote`], on)).out;
+  const remote = (await git3(main.path, ["config", "--get", `branch.${main.branch}.remote`], on)).out;
   if (!remote) return `${main.branch} has no upstream remote`;
-  const pushed = await git2(main.path, ["push", remote, main.branch], on);
+  const pushed = await git3(main.path, ["push", remote, main.branch], on);
   if (pushed.ok) return null;
   const reason = pushed.err.split("\n").filter((line) => line && !line.startsWith("hint:"));
   return reason.join(" ") || "git push failed";
@@ -2020,7 +2086,7 @@ function suggestedBranch2({ id, title }) {
   return slug ? `${id}-${slug}` : id;
 }
 var openBlockers = (dependencies = []) => dependencies.filter((dependency) => dependency.dependency_type === "blocks" && dependency.status !== "closed").map((dependency) => dependency.id);
-function toIssue3(record, blockedBy, { detailed = false, blocks = null } = {}) {
+function toIssue3(record, blockedBy, kept, { detailed = false, blocks = null } = {}) {
   return {
     id: record.id,
     title: record.title,
@@ -2030,7 +2096,7 @@ function toIssue3(record, blockedBy, { detailed = false, blocks = null } = {}) {
     labels: record.labels ?? [],
     blockedBy,
     blocks,
-    branch: suggestedBranch2(record),
+    branch: kept.get(record.id) ?? suggestedBranch2(record),
     created: record.created_at,
     creator: record.created_by || null,
     creatorAvatar: null,
@@ -2103,7 +2169,7 @@ async function beadsTracker({ root: projectRoot, on }) {
     if (!detail) return null;
     const blocked = await blockingDependencies(detail.id, "up");
     const blocks = blocked.filter((dependency) => dependency.status !== "closed").map((dependency) => dependency.id);
-    return toIssue3(detail, openBlockers(detail.dependencies), { detailed: true, blocks });
+    return toIssue3(detail, openBlockers(detail.dependencies), await keptBranches(root), { detailed: true, blocks });
   }
   async function changeBlockers(issue, addBlockers, removeBlockers) {
     const ids = [...addBlockers, ...removeBlockers];
@@ -2117,10 +2183,10 @@ async function beadsTracker({ root: projectRoot, on }) {
     for (const blocker of added) await bd(["dep", "add", issue.id, blocker.id]);
     for (const blocker of removed) await bd(["dep", "remove", issue.id, blocker.id]);
   }
-  async function changeLabels(issue, addLabels, removeLabels) {
+  async function changeLabels(issue, addLabels, removeLabels, createLabels) {
     const entries = await bd(["label", "list-all"]) ?? [];
     const known = entries.map((entry) => entry.label);
-    refuseUnknownLabels([...addLabels, ...removeLabels], known, "Beads");
+    refuseUnknownLabels(createLabels ? removeLabels : [...addLabels, ...removeLabels], known, "Beads");
     for (const label of addLabels) await bd(["label", "add", issue.id, label]);
     for (const label of removeLabels) await bd(["label", "remove", issue.id, label]);
   }
@@ -2146,13 +2212,14 @@ async function beadsTracker({ root: projectRoot, on }) {
     async list(scopeId, loads = /* @__PURE__ */ new Set()) {
       const epic = scopes?.find((scope) => scope.id === scopeId && scope !== ALL_ISSUES_SCOPE);
       const parent = epic ? ["--parent", epic.id.slice(EPIC_SCOPE_PREFIX.length)] : [];
-      const [unfinishedRecords, closedRecords, blockers] = await Promise.all([
+      const [unfinishedRecords, closedRecords, blockers, kept] = await Promise.all([
         bd(["list", "--status", unfinished, ...parent, "--limit", "0"]),
         loads.has("done") ? bd(["list", "--status", "closed", ...parent, "--sort", "closed", "--limit", String(RECENTLY_CLOSED2)]) : [],
-        openBlockersById()
+        openBlockersById(),
+        keptBranches(root)
       ]);
       const records = [...unfinishedRecords ?? [], ...closedRecords ?? []];
-      return records.map((record) => toIssue3(record, blockers.get(record.id) ?? []));
+      return records.map((record) => toIssue3(record, blockers.get(record.id) ?? [], kept));
     },
     deferred: () => ["done"],
     recentlyClosed: RECENTLY_CLOSED2,
@@ -2161,30 +2228,42 @@ async function beadsTracker({ root: projectRoot, on }) {
     async search(words) {
       const wanted = searchedWords(words);
       if (!wanted.length) return [];
-      const [records, blockers] = await Promise.all([
+      const [records, blockers, kept] = await Promise.all([
         bd(["list", "--status", unfinished, "--limit", "0"]),
-        openBlockersById()
+        openBlockersById(),
+        keptBranches(root)
       ]);
       const unfinishedRecords = records ?? [];
       return bestMatches(
-        unfinishedRecords.map((record) => toIssue3(record, blockers.get(record.id) ?? [], { detailed: true })),
+        unfinishedRecords.map((record) => toIssue3(record, blockers.get(record.id) ?? [], kept, { detailed: true })),
         wanted
       );
     },
-    // A new body only saves over the body `issue` was read with, so edits made with `bd` meanwhile are never
+    // A new title or body only saves over the one `issue` was read with, so edits made with `bd` meanwhile are never
     // overwritten. Order has nowhere to go.
-    async update(issue, { status, priority, body, addLabels = [], removeLabels = [], addBlockers = [], removeBlockers = [] }) {
+    async update(issue, {
+      status,
+      priority,
+      title,
+      body,
+      addLabels = [],
+      removeLabels = [],
+      createLabels = false,
+      addBlockers = [],
+      removeBlockers = []
+    }) {
       if (status !== void 0 && !toBeads[status]) throw new Error(`Beads issues can't be set to ${status}`);
-      if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels);
+      if (addLabels.length || removeLabels.length) await changeLabels(issue, addLabels, removeLabels, createLabels);
       if (addBlockers.length || removeBlockers.length) await changeBlockers(issue, addBlockers, removeBlockers);
-      if (body !== void 0) {
+      if (title !== void 0 || body !== void 0) {
         const current2 = await get(issue.id);
-        if (!current2) throw new Error(`${issue.id} no longer exists`);
-        if (current2.body !== issue.body) throw new Error(`${issue.id} changed in Beads while you were editing it`);
+        refuseStaleEdit(issue, current2, { title, body }, "in Beads");
+        if (title !== void 0) await keepBranch(root, issue.id, suggestedBranch2(current2));
       }
       const args = [
         ...status !== void 0 ? ["--status", toBeads[status]] : [],
         ...priority !== void 0 ? ["--priority", String(PRIORITY_TO_BEADS[priority])] : [],
+        ...title !== void 0 ? [`--title=${title}`] : [],
         ...body !== void 0 ? [`--description=${body}`] : []
       ];
       if (args.length) await bd(["update", issue.id, ...args]);
@@ -2216,6 +2295,7 @@ export {
   BEADS_NOT_INITIALIZED,
   DEFAULT_APPROVAL,
   DEFAULT_PUSH_AFTER_MERGE,
+  DEFAULT_START_COMMAND,
   DEFAULT_WAIT_FOR_CHECKS,
   DEFAULT_WORKTREE_FOLDER,
   LINEAR_KEY_FILE,
@@ -2299,6 +2379,7 @@ export {
   mergeIssue,
   needsNewBranch,
   originNotOnGitHub,
+  originRepoName,
   ownApproval,
   packageManagers,
   priorityRank,
@@ -2314,6 +2395,7 @@ export {
   repositoryRoot,
   repositorySettings,
   repositoryState,
+  republishOpenIssue,
   resolveApprovalSettings,
   saveApprovalSettings,
   saveLinearKey,
@@ -2328,6 +2410,7 @@ export {
   settingsUnreadable,
   shortDate,
   slaStatus,
+  startCommand,
   statusIcon,
   stripBadges,
   topLevelSettings,

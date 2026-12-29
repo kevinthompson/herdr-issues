@@ -27,7 +27,8 @@
     "checkJs": true,
     "strict": true,
     "strictNullChecks": false,
-    "noEmit": true
+    "noEmit": true,
+    "maxNodeModuleJsDepth": 3
   },
   "exclude": ["core.js", "issues-cli.mjs"]
 }
